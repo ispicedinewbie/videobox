@@ -1,0 +1,6 @@
+node_modules
+visuels
+dist
+# Réglages locaux : dossiers, clé TMDB, code d'accès, nom DynDNS
+server/config.json
+server/Caddyfile

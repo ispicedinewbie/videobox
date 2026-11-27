@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>VidéoBox</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <section id="setup" class="screen">
+    <h1 class="brand"><svg class="brand-mark" viewBox="0 0 46 46" aria-hidden="true"><g stroke-linejoin="round" stroke-width="2"><path d="M3 17 L12 8 L42 8 L33 17 Z" fill="#ff5a62" stroke="#ff5a62"/><path d="M33 17 L42 8 L42 34 L33 43 Z" fill="#a0040d" stroke="#a0040d"/><path d="M3 17 L33 17 L33 43 L3 43 Z" fill="#e50914" stroke="#e50914"/><path d="M13 23.5 L22.5 30 L13 36.5 Z" fill="#fff" stroke="#fff" stroke-width="1.5"/></g></svg><span class="brand-name">Vidéo<span class="brand-box">Box</span></span></h1>
+    <p>Adresse du serveur, affichée sur la page d'administration de ton ordinateur</p>
+    <input id="server-input" type="text" spellcheck="false" autocomplete="off">
+    <div id="code-box" class="hidden">
+      <p>Code d'accès (demandé hors de la maison)</p>
+      <input id="code-input" type="password" inputmode="numeric" autocomplete="off">
+    </div>
+    <button id="server-save" class="btn">Se connecter</button>
+    <p id="setup-error" class="error"></p>
+  </section>
+
+  <section id="home" class="screen hidden">
+    <div id="hero">
+      <div id="hero-bg"></div>
+      <div id="hero-shade"></div>
+      <div id="topbar">
+        <div class="brand"><svg class="brand-mark" viewBox="0 0 46 46" aria-hidden="true"><g stroke-linejoin="round" stroke-width="2"><path d="M3 17 L12 8 L42 8 L33 17 Z" fill="#ff5a62" stroke="#ff5a62"/><path d="M33 17 L42 8 L42 34 L33 43 Z" fill="#a0040d" stroke="#a0040d"/><path d="M3 17 L33 17 L33 43 L3 43 Z" fill="#e50914" stroke="#e50914"/><path d="M13 23.5 L22.5 30 L13 36.5 Z" fill="#fff" stroke="#fff" stroke-width="1.5"/></g></svg><span class="brand-name">Vidéo<span class="brand-box">Box</span></span></div>
+        <div>
+          <button id="btn-search" class="btn small">Rechercher</button>
+          <button id="btn-youtube" class="btn small">YouTube</button>
+          <button id="btn-refresh" class="btn small">Actualiser</button>
+          <button id="btn-server" class="btn small">Serveur</button>
+          <button id="btn-sound" class="btn small">Sons</button>
+        </div>
+      </div>
+      <div id="hero-info">
+        <h1 id="hero-title"></h1>
+        <p id="hero-meta"></p>
+      </div>
+    </div>
+    <div id="unplugged" class="hidden"><svg viewBox="0 0 24 24"><path d="M8 2v5M16 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5M3 3l18 18"/></svg><span id="unplugged-text"></span></div>
+    <div id="rows-window"><div id="rows"></div></div>
+    <p id="empty" class="hidden"></p>
+  </section>
+
+  <section id="series" class="screen hidden">
+    <div id="series-bg"></div>
+    <div id="series-shade"></div>
+    <div id="series-info">
+      <div class="brand"><svg class="brand-mark" viewBox="0 0 46 46" aria-hidden="true"><g stroke-linejoin="round" stroke-width="2"><path d="M3 17 L12 8 L42 8 L33 17 Z" fill="#ff5a62" stroke="#ff5a62"/><path d="M33 17 L42 8 L42 34 L33 43 Z" fill="#a0040d" stroke="#a0040d"/><path d="M3 17 L33 17 L33 43 L3 43 Z" fill="#e50914" stroke="#e50914"/><path d="M13 23.5 L22.5 30 L13 36.5 Z" fill="#fff" stroke="#fff" stroke-width="1.5"/></g></svg><span class="brand-name">Vidéo<span class="brand-box">Box</span></span></div>
+      <h1 id="series-title"></h1>
+      <p id="series-meta"></p>
+    </div>
+    <div id="series-tabs-window"><div id="series-tabs"></div></div>
+    <div id="episodes-window"><div id="episodes"></div></div>
+  </section>
+
+  <section id="search" class="screen hidden">
+    <div id="search-left">
+      <div class="brand"><svg class="brand-mark" viewBox="0 0 46 46" aria-hidden="true"><g stroke-linejoin="round" stroke-width="2"><path d="M3 17 L12 8 L42 8 L33 17 Z" fill="#ff5a62" stroke="#ff5a62"/><path d="M33 17 L42 8 L42 34 L33 43 Z" fill="#a0040d" stroke="#a0040d"/><path d="M3 17 L33 17 L33 43 L3 43 Z" fill="#e50914" stroke="#e50914"/><path d="M13 23.5 L22.5 30 L13 36.5 Z" fill="#fff" stroke="#fff" stroke-width="1.5"/></g></svg><span class="brand-name">Vidéo<span class="brand-box">Box</span></span></div>
+      <div id="search-query" class="empty"></div>
+      <div id="search-keys"></div>
+    </div>
+    <div id="search-window">
+      <p id="search-empty"></p>
+      <div id="search-results"></div>
+    </div>
+  </section>
+
+  <section id="player" class="screen hidden">
+    <video id="video"></video>
+    <div id="player-ui">
+      <h2 id="player-title"></h2>
+      <div id="bar"><div id="bar-fill"></div></div>
+      <div id="player-time"></div>
+      <div id="player-help">OK : lecture / pause · ◀ ▶ : 30 secondes · ▲ ▼ : langue et sous-titres · Retour : quitter</div>
+    </div>
+    <div id="subtitles" class="hidden"></div>
+    <div id="skip" class="hidden"></div>
+    <div id="tracks" class="hidden">
+      <div class="tracks-col"><h3>Langue</h3><ul id="tracks-audio"></ul></div>
+      <div class="tracks-col"><h3>Sous-titres</h3><ul id="tracks-subs"></ul></div>
+    </div>
+    <div id="player-error" class="hidden"></div>
+  </section>
+
+  <script src="sounds.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

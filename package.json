@@ -1,0 +1,17 @@
+{
+  "name": "videotheque",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Vidéothèque personnelle façon Netflix pour TV LG webOS",
+  "scripts": {
+    "start": "node server/server.js",
+    "icons": "node tools/make-icons.js",
+    "package": "ares-package tv-app -o dist",
+    "tv:setup": "ares-setup-device",
+    "tv:install": "ares-install --device tv dist/com.local.videotheque_1.0.0_all.ipk",
+    "tv:launch": "ares-launch --device tv com.local.videotheque"
+  },
+  "devDependencies": {
+    "@webos-tools/cli": "^3.2.6"
+  }
+}

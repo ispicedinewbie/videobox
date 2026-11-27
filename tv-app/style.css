@@ -1,0 +1,194 @@
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; width: 1920px; width: var(--w, 1920px); height: 1080px; height: var(--h, 1080px); overflow: hidden;
+  background: #141414; color: #fff;
+  font-family: "LG Smart", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+.hidden { display: none !important; }
+.screen { position: absolute; left: 0; top: 0; width: 1920px; width: var(--w, 1920px); height: 1080px; height: var(--h, 1080px); overflow: hidden; }
+/* Logo VidéoBox : pictogramme (boîte avec bouton lecture) et nom en Fredoka (police libre, licence SIL OFL),
+   fournie avec l'appli pour que la TV l'affiche sans Internet. */
+@font-face { font-family: "Fredoka"; font-weight: 600; src: url("fredoka-600.woff") format("woff"); }
+.brand { margin: 0; white-space: nowrap; line-height: 1; font-size: 50px; font-weight: 600; }
+.brand-mark { display: inline-block; width: 1.25em; height: 1.25em; vertical-align: middle; margin-right: 0.28em;
+  -webkit-filter: drop-shadow(0 4px 10px rgba(229, 9, 20, 0.45)); filter: drop-shadow(0 4px 10px rgba(229, 9, 20, 0.45)); }
+.brand-name { display: inline-block; vertical-align: middle; font-family: "Fredoka", "LG Smart", sans-serif; color: #fff;
+  letter-spacing: 0.5px; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.5); }
+.brand-box { color: #e50914; }
+
+.btn {
+  padding: 16px 40px; border: 3px solid transparent; border-radius: 6px;
+  background: #333; color: #fff; font: inherit; font-size: 30px; font-weight: 600;
+}
+.btn.small { padding: 10px 26px; font-size: 26px; margin-left: 12px; background: rgba(40, 40, 40, 0.8); }
+.btn.focused { background: #fff; color: #141414; }
+
+/* Configuration */
+#setup { padding: 240px 360px; }
+#setup p { font-size: 30px; color: #bbb; margin: 32px 0 20px; }
+#setup .error { color: #ff7a7a; min-height: 40px; }
+#server-input, #code-input {
+  display: block; width: 100%; padding: 22px; margin-bottom: 28px;
+  border: 3px solid #555; border-radius: 6px; background: #222; color: #fff; font: inherit; font-size: 36px;
+}
+#server-input.focused, #code-input.focused { border-color: #fff; }
+
+/* Accueil */
+#hero { position: absolute; left: 0; top: 0; width: 1920px; width: var(--w, 1920px); height: 470px; }
+#hero-bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-size: cover; background-position: center; }
+#hero-shade {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  background: linear-gradient(to right, rgba(20, 20, 20, 0.92), rgba(20, 20, 20, 0.15) 70%),
+              linear-gradient(to top, #141414, rgba(20, 20, 20, 0) 45%);
+}
+#topbar {
+  position: absolute; left: 80px; right: 80px; top: 40px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+/* Disque non branché : prise barrée et nom du disque, sous les boutons. */
+#unplugged {
+  position: absolute; right: 80px; top: 125px; max-width: 900px; padding: 10px 22px; border-radius: 6px;
+  background: rgba(20, 20, 20, 0.85); color: #ffb347; font-size: 26px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#unplugged svg { width: 30px; height: 30px; margin-right: 12px; vertical-align: -6px; fill: none; stroke: #ffb347; stroke-width: 2; stroke-linecap: round; }
+#hero-info { position: absolute; left: 80px; bottom: 30px; width: 1300px; }
+#hero-title {
+  margin: 0 0 10px; font-size: 68px; line-height: 1.1; font-weight: 800;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+#hero-meta { margin: 0; font-size: 30px; color: #ccc; }
+
+#rows-window { position: absolute; left: 0; top: 480px; width: 1920px; width: var(--w, 1920px); height: 600px; height: calc(var(--h, 1080px) - 480px); overflow: hidden; }
+#rows { -webkit-transition: -webkit-transform 0.2s; transition: transform 0.2s; }
+.row { height: 440px; padding-left: 80px; }
+.row-title { margin: 0 0 14px; height: 44px; font-size: 32px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 1760px; }
+.row-track { white-space: nowrap; -webkit-transition: -webkit-transform 0.2s; transition: transform 0.2s; }
+.card {
+  position: relative; display: inline-block; vertical-align: top;
+  width: 240px; height: 360px; margin-right: 20px; overflow: hidden;
+  border: 4px solid transparent; border-radius: 8px;
+  background-size: cover; background-position: center;
+}
+.card.focused { border-color: #fff; }
+/* Cartes au format affiche ; une image large (scène tirée de la vidéo) y est recadrée au centre.
+   Grand visuel sans image large : l'affiche entière, à droite. */
+#hero-bg.tall, #series-bg.tall { background-repeat: no-repeat; background-position: right center; background-size: contain; }
+.card-title {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 48px 14px 14px;
+  font-size: 24px; font-weight: 600; white-space: normal;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0));
+  overflow: hidden; max-height: 150px;
+}
+/* Carte de studio : logo centré sur fond clair, ou nom en grand au milieu de la carte. */
+.card.logo { background-color: #f2f2f2 !important; background-size: 80% auto; background-repeat: no-repeat; background-position: center 45%; }
+.card.name .card-title {
+  top: 0; padding: 20px; background: none; max-height: none;
+  display: -webkit-box; display: -webkit-flex; display: flex;
+  -webkit-box-align: center; -webkit-align-items: center; align-items: center;
+  -webkit-box-pack: center; -webkit-justify-content: center; justify-content: center;
+  text-align: center; font-size: 34px; font-weight: 800; line-height: 1.2;
+}
+.card-progress { position: absolute; left: 0; bottom: 0; height: 6px; background: #e50914; }
+#empty { position: absolute; left: 80px; right: 80px; top: 540px; margin: 0; font-size: 34px; color: #ccc; }
+
+.card-badge {
+  position: absolute; left: 10px; top: 10px; padding: 3px 10px; border-radius: 4px;
+  background: rgba(229, 9, 20, 0.92); color: #fff; font-size: 17px; font-weight: 700; letter-spacing: 1px;
+}
+
+/* Page d'une série */
+#series-bg { position: absolute; left: 0; top: 0; width: 1920px; width: var(--w, 1920px); height: 1080px; height: var(--h, 1080px); background-size: cover; background-position: center; }
+#series-shade {
+  position: absolute; left: 0; top: 0; width: 1920px; width: var(--w, 1920px); height: 1080px; height: var(--h, 1080px);
+  background: linear-gradient(to right, rgba(20, 20, 20, 0.97) 45%, rgba(20, 20, 20, 0.55));
+}
+#series-info { position: absolute; left: 80px; top: 40px; width: 1500px; }
+#series-title {
+  margin: 40px 0 8px; font-size: 72px; line-height: 1.1; font-weight: 800;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#series-meta { margin: 0; font-size: 30px; color: #ccc; }
+#series-tabs-window { position: absolute; left: 80px; right: 80px; top: 300px; height: 70px; overflow: hidden; }
+#series-tabs { white-space: nowrap; -webkit-transition: -webkit-transform 0.2s; transition: transform 0.2s; }
+.tab {
+  display: inline-block; margin-right: 16px; padding: 10px 26px; border: 3px solid transparent; border-radius: 6px;
+  font-size: 30px; font-weight: 600; color: #aaa;
+}
+.tab.selected { color: #fff; border-bottom-color: #e50914; }
+.tab.focused { background: #fff; color: #141414; }
+#episodes-window { position: absolute; left: 80px; top: 400px; width: 1300px; height: 640px; overflow: hidden; }
+#episodes { -webkit-transition: -webkit-transform 0.2s; transition: transform 0.2s; }
+.episode {
+  position: relative; height: 112px; margin-bottom: 12px; padding: 0 30px 0 200px;
+  border-radius: 8px; background: rgba(50, 50, 50, 0.6); border: 4px solid transparent;
+}
+.episode.focused { background: rgba(70, 70, 70, 0.95); border-color: #fff; }
+.ep-num { position: absolute; left: 6px; top: 5px; width: 168px; height: 94px; line-height: 94px; text-align: center; font-size: 44px; font-weight: 800; color: #888; border-radius: 4px; }
+.ep-num.thumb, .episode.focused .ep-num.thumb { background-size: cover; background-position: center; color: transparent; }
+.episode.focused .ep-num { color: #fff; }
+.ep-title { line-height: 104px; font-size: 32px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ep-progress { position: absolute; left: 200px; right: 30px; bottom: 14px; height: 6px; background: rgba(255, 255, 255, 0.25); border-radius: 3px; overflow: hidden; }
+.ep-progress div { height: 100%; background: #e50914; }
+
+/* Recherche */
+#search-left { position: absolute; left: 80px; top: 40px; width: 600px; }
+#search-query {
+  margin: 48px 0 28px; padding: 18px 22px; height: 84px; border-radius: 6px; background: #2a2a2a;
+  font-size: 38px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#search-query.empty { color: #777; font-weight: 400; font-size: 30px; line-height: 48px; }
+#search-keys { width: 600px; }
+.key {
+  display: inline-block; vertical-align: top; width: 92px; height: 80px; margin: 0 8px 8px 0;
+  line-height: 74px; text-align: center; font-size: 34px; font-weight: 600;
+  background: #2a2a2a; border: 3px solid transparent; border-radius: 6px;
+}
+.key.wide { width: 192px; font-size: 28px; }
+.key.focused { background: #fff; color: #141414; }
+#search-window { position: absolute; left: 760px; top: 60px; width: 1160px; width: calc(var(--w, 1920px) - 760px); height: 1020px; height: calc(var(--h, 1080px) - 60px); overflow: hidden; }
+#search-empty { margin: 120px 0 0; font-size: 32px; color: #aaa; }
+#search-results { -webkit-transition: -webkit-transform 0.2s; transition: transform 0.2s; }
+#search-results .card { margin: 0 20px 30px 0; }
+
+/* Lecteur */
+#player { background: #000; }
+#video { width: 1920px; width: var(--w, 1920px); height: 1080px; height: var(--h, 1080px); background: #000; }
+#player-ui {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 120px 80px 50px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.9), rgba(0, 0, 0, 0));
+  opacity: 1; -webkit-transition: opacity 0.3s; transition: opacity 0.3s;
+}
+#player-ui.faded { opacity: 0; }
+#player-title { margin: 0 0 24px; font-size: 48px; }
+#bar { height: 10px; background: rgba(255, 255, 255, 0.3); border-radius: 5px; overflow: hidden; }
+#bar-fill { height: 100%; width: 0; background: #e50914; }
+#player-time { margin-top: 16px; font-size: 30px; }
+#player-help { margin-top: 8px; font-size: 24px; color: #aaa; }
+#subtitles {
+  position: absolute; left: 160px; right: 160px; bottom: 90px; text-align: center;
+  font-size: 50px; line-height: 1.3; font-weight: 600; white-space: pre-line; color: #fff;
+  text-shadow: 0 0 6px #000, 2px 2px 3px #000, -2px -2px 3px #000, 2px -2px 3px #000, -2px 2px 3px #000;
+  -webkit-transition: bottom 0.3s; transition: bottom 0.3s;
+}
+#player-ui:not(.faded) ~ #subtitles { bottom: 330px; }
+#skip {
+  position: absolute; top: 80px; right: 80px; padding: 22px 44px;
+  background: rgba(255, 255, 255, 0.92); color: #000; border-radius: 8px; font-size: 36px; font-weight: 600;
+}
+#tracks {
+  position: absolute; top: 120px; right: 80px; width: 1100px; padding: 40px 48px;
+  display: -webkit-box; display: -webkit-flex; display: flex;
+  background: rgba(20, 20, 20, 0.94); border-radius: 12px;
+}
+.tracks-col { -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; min-width: 0; }
+.tracks-col + .tracks-col { margin-left: 48px; }
+.tracks-col h3 { margin: 0 0 20px; font-size: 36px; color: #aaa; }
+.tracks-col ul { position: relative; margin: 0; padding: 0; list-style: none; max-height: 700px; overflow: hidden; }
+.tracks-col li { padding: 12px 20px 12px 56px; font-size: 32px; border-radius: 6px; position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tracks-col li.chosen:before { content: '✓'; position: absolute; left: 16px; }
+.tracks-col li.focused { background: #fff; color: #000; }
+#player-error {
+  position: absolute; left: 280px; right: 280px; top: 400px; padding: 40px;
+  background: rgba(30, 30, 30, 0.95); border-radius: 8px; font-size: 34px; line-height: 1.4; text-align: center;
+}

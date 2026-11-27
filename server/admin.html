@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VidéoBox · Administration</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #141414; color: #eee; font: 16px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 0 16px 40px; }
+  @font-face { font-family: "Fredoka"; font-weight: 600; src: url("/tv/fredoka-600.woff") format("woff"); }
+  h1 { margin: 0 0 4px; font-family: "Fredoka", system-ui, sans-serif; font-weight: 600; font-size: 34px; }
+  p { color: #aaa; margin: 0 0 24px; }
+  button { padding: 12px 16px; border: 0; border-radius: 4px; background: #e50914; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  button.secondary { background: #333; }
+  button:disabled { background: #333; color: #888; cursor: default; }
+  #error { color: #ff7a7a; margin: 16px 0 0; }
+  #error:empty { display: none; }
+  ul { list-style: none; padding: 0; margin: 0 0 16px; }
+  #list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 0; border-top: 1px solid #333; }
+  .path { word-break: break-all; }
+  .meta { color: #aaa; font-size: 14px; }
+  .meta.bad { color: #ff7a7a; }
+  .unplugged { width: 18px; height: 18px; margin-right: 6px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  code { display: block; padding: 8px 12px; margin-top: 8px; background: #222; border-radius: 4px; word-break: break-all; }
+  h2 { font-size: 18px; margin: 32px 0 8px; }
+
+  #browser { margin-bottom: 16px; padding: 16px; background: #1f1f1f; border-radius: 6px; }
+  #shortcuts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  #shortcuts button { padding: 6px 12px; font-size: 14px; }
+  #crumbs { display: flex; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  #crumbs button { padding: 2px 4px; background: none; color: #ddd; font-weight: 400; word-break: break-all; text-align: left; }
+  #crumbs button:hover, #crumbs button:focus-visible { text-decoration: underline; }
+  #crumbs button:last-of-type { color: #fff; font-weight: 600; }
+  #crumbs span { color: #777; padding: 0 2px; }
+  #folders { height: 320px; overflow-y: auto; margin: 0 0 12px; border: 1px solid #333; border-radius: 4px; }
+  #folders button { display: block; width: 100%; padding: 10px 12px; background: none; font-weight: 400; text-align: left; word-break: break-all; }
+  #folders button:hover, #folders button:focus-visible { background: #333; }
+  #folders .none { padding: 12px; color: #888; }
+  dialog { width: min(640px, calc(100vw - 32px)); padding: 24px; border: 1px solid #444; border-radius: 8px; background: #1f1f1f; color: #eee; }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+  dialog h2 { margin: 0 0 8px; }
+  dialog p { margin: 0 0 12px; white-space: pre-line; word-break: break-word; }
+  dialog p:empty { display: none; }
+  #clean-list { max-height: 45vh; overflow-y: auto; border: 1px solid #333; border-radius: 4px; }
+  #clean-list li { padding: 8px 12px; border-top: 1px solid #333; word-break: break-word; }
+  #clean-list li:first-child { border-top: 0; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .field { flex: 1; min-width: 240px; padding: 12px; border: 1px solid #444; border-radius: 4px; background: #222; color: #eee; font: inherit; }
+  select.field { flex: 0 1 auto; min-width: 0; padding: 10px; }
+  .actions + .actions { margin-top: 8px; }
+  .panel > .actions, .panel > ul + .actions { margin-bottom: 8px; }
+  header { position: sticky; top: 0; z-index: 1; padding: 16px 0 0; background: #141414; border-bottom: 1px solid #333; }
+  .tabs { display: flex; gap: 4px; overflow-x: auto; margin-top: 12px; }
+  .tabs button { flex: 0 0 auto; padding: 10px 14px; border-radius: 4px 4px 0 0; background: none; color: #aaa; font-weight: 600; border-bottom: 3px solid transparent; }
+  .tabs button:hover { color: #fff; }
+  .tabs button[aria-selected="true"] { color: #fff; border-bottom-color: #e50914; }
+  .badge { margin-left: 6px; font-size: 12px; font-weight: 400; color: #aaa; }
+  .badge:empty { display: none; }
+  .badge.on { color: #6fd38a; }
+  .badge.busy { color: #f5c04a; }
+  .panel { padding-top: 24px; }
+  .panel > h2:first-child { margin-top: 0; }
+  details { margin: 16px 0 0; }
+  summary { cursor: pointer; color: #ccc; font-size: 14px; }
+  details p { margin: 8px 0 0; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  #progress { margin: 12px 0; }
+  #progress p, #progress-done { margin: 4px 0 0; }
+  #progress p:empty, #progress-done:empty { display: none; }
+  #progress .meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #progress-bar { height: 10px; border-radius: 5px; background: #333; overflow: hidden; }
+  #seg-progress { margin: 12px 0; }
+  #seg-progress p { margin: 4px 0 0; color: #eee; font-weight: 600; }
+  #seg-bar { height: 10px; border-radius: 5px; background: #333; overflow: hidden; }
+  #seg-bar div { height: 100%; width: 0; background: #e50914; transition: width 0.4s; }
+  #progress-bar div { height: 100%; width: 0; background: #e50914; transition: width 0.4s; }
+  #progress-text { color: #eee; font-weight: 600; }
+  #visuals-status { margin: 8px 0 12px; color: #ddd; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Vidéo<span style="color:#e50914">Box</span></h1>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button role="tab" id="tab-library" aria-controls="panel-library" data-tab="library">Bibliothèque<span class="badge" id="badge-library"></span></button>
+      <button role="tab" id="tab-visuals" aria-controls="panel-visuals" data-tab="visuals">Visuels<span class="badge" id="badge-visuals"></span></button>
+      <button role="tab" id="tab-segments" aria-controls="panel-segments" data-tab="segments">Génériques<span class="badge" id="badge-segments"></span></button>
+      <button role="tab" id="tab-access" aria-controls="panel-access" data-tab="access">Accès extérieur<span class="badge" id="badge-access"></span></button>
+    </nav>
+  </header>
+  <div id="error" role="alert"></div>
+
+  <section class="panel" role="tabpanel" id="panel-library" aria-labelledby="tab-library">
+    <p>Seuls les dossiers ajoutés ici, et leurs sous-dossiers, sont lus par le serveur et visibles sur la TV.</p>
+    <ul id="list"></ul>
+    <div class="actions">
+      <button id="open">Ajouter un dossier</button>
+      <button class="secondary" id="rescan">Actualiser</button>
+    </div>
+    <div class="meta" id="rescan-status" role="status"></div>
+
+    <section id="browser" hidden>
+      <div id="shortcuts"></div>
+      <nav id="crumbs" aria-label="Emplacement"></nav>
+      <ul id="folders"></ul>
+      <div class="actions">
+        <button id="select"></button>
+        <button class="secondary" id="close">Fermer</button>
+      </div>
+    </section>
+
+    <h2>Adresse à saisir sur la TV</h2>
+    <div id="urls"></div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="panel-visuals" aria-labelledby="tab-visuals" hidden>
+    <div id="progress" hidden>
+      <div id="progress-bar" role="progressbar" aria-label="Recherche des visuels" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+      <p id="progress-text"></p>
+      <p class="meta" id="progress-titles"></p>
+      <p class="meta" id="progress-episodes"></p>
+    </div>
+    <p class="meta" id="progress-done"></p>
+    <p class="meta" id="visuals-status"></p>
+    <details>
+      <summary>Comment sont trouvés les visuels</summary>
+      <p class="meta">Le serveur cherche en ligne les visuels manquants : TVmaze pour les séries, Wikipédia pour les films. Si rien n'est trouvé, et pour chaque épisode, il extrait une image de la vidéo. Une image posée à côté de la vidéo reste prioritaire.</p>
+    </details>
+    <h2>Clé TMDB</h2>
+    <p class="meta">Facultative, pour de meilleurs visuels (images larges, titres français) : crée un compte sur themoviedb.org, puis Paramètres › API. La clé « API » ou le « jeton d'accès en lecture » conviennent.</p>
+    <div class="actions">
+      <input id="tmdb" class="field" type="password" placeholder="Clé TMDB" autocomplete="off">
+      <button class="secondary" id="tmdb-save">Enregistrer la clé</button>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="panel-segments" aria-labelledby="tab-segments" hidden>
+    <div id="seg-progress" hidden>
+      <div id="seg-bar" role="progressbar" aria-label="Analyse des génériques" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+      <p id="seg-text"></p>
+    </div>
+    <p class="meta" id="seg-status"></p>
+    <button class="secondary" id="seg-toggle" hidden></button>
+    <details>
+      <summary>Comment sont trouvés les génériques</summary>
+      <p class="meta">Pour chaque saison, le serveur compare le son des épisodes entre eux : le passage commun au début est le générique, celui de la fin le générique de fin. Les chapitres du fichier (« Opening », « Générique »…) sont utilisés s'il y en a. Sur la TV, un bouton « Passer le générique » apparaît alors pendant ces passages. L'analyse s'arrête pendant la lecture, sauf pour la saison regardée, et peut être mise en pause ici.</p>
+    </details>
+  </section>
+
+  <section class="panel" role="tabpanel" id="panel-access" aria-labelledby="tab-access" hidden>
+    <p class="meta">À la maison, rien ne change. Depuis Internet, chaque appareil saisit le code une fois. Sans code, tout accès depuis l'extérieur est refusé. N'ouvre jamais le port 8765 sur la box : seul le port 443 (HTTPS) doit l'être.</p>
+
+    <h2>Code d'accès</h2>
+    <p class="meta" id="access-status"></p>
+    <div class="actions">
+      <input id="access-code" class="field" type="password" inputmode="numeric" placeholder="Nouveau code (6 à 12 chiffres)" autocomplete="new-password">
+      <button class="secondary" id="access-save">Enregistrer le code</button>
+    </div>
+    <div class="actions">
+      <button class="secondary" id="access-revoke">Déconnecter tous les appareils</button>
+      <button class="secondary" id="access-disable">Désactiver l'accès extérieur</button>
+    </div>
+
+    <h2>Qualité vidéo à l'extérieur</h2>
+    <div class="actions">
+      <label class="sr-only" for="access-quality">Qualité à l'extérieur</label>
+      <select id="access-quality" class="field"></select>
+    </div>
+    <p class="meta" id="access-msg" role="status"></p>
+
+    <h2>Adresse HTTPS</h2>
+    <p class="meta" id="https-status" role="status"></p>
+    <div class="actions">
+      <input id="https-host" class="field" type="text" placeholder="Nom de la box, ex. monnom.ddns.net" autocomplete="off" spellcheck="false">
+      <button class="secondary" id="https-toggle">Activer le HTTPS</button>
+    </div>
+    <details>
+      <summary>Ce qu'il faut pour le HTTPS</summary>
+      <p class="meta">Le serveur lance Caddy, qui obtient et renouvelle seul le certificat. Il faut : un nom DynDNS qui suit l'adresse de la box (onglet DynDNS de la Livebox), le port 443 (TCP) de la box redirigé vers ce Mac, et Caddy installé (« brew install caddy »).</p>
+    </details>
+  </section>
+
+  <dialog id="clean" aria-labelledby="clean-title">
+    <h2 id="clean-title"></h2>
+    <p class="meta">Leur vidéo n'existe plus. Seules ces fiches et leurs images seront effacées, aucune vidéo n'est touchée.</p>
+    <p class="meta bad" id="clean-warning"></p>
+    <ul id="clean-list" tabindex="0"></ul>
+    <div class="actions">
+      <button id="clean-ok">Supprimer</button>
+      <button class="secondary" id="clean-cancel" autofocus>Annuler</button>
+    </div>
+  </dialog>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+
+// Onglets : celui ouvert est gardé dans l'adresse (#acces…), pour le retrouver après un rechargement.
+const TABS = ['library', 'visuals', 'segments', 'access'];
+function showTab(name, focus) {
+  if (!TABS.includes(name)) name = 'library';
+  TABS.forEach(t => {
+    const on = t === name;
+    $('tab-' + t).setAttribute('aria-selected', on);
+    $('tab-' + t).tabIndex = on ? 0 : -1;
+    $('panel-' + t).hidden = !on;
+  });
+  if (focus) $('tab-' + name).focus();
+  if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
+}
+document.querySelector('.tabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-tab]');
+  if (b) showTab(b.dataset.tab);
+});
+// Flèches gauche / droite entre les onglets (clavier).
+document.querySelector('.tabs').addEventListener('keydown', e => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  const i = TABS.indexOf(document.activeElement.dataset.tab);
+  if (i === -1) return;
+  showTab(TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length], true);
+});
+showTab(location.hash.slice(1));
+
+// Petit état à côté du nom de l'onglet. kind : 'on' (actif), 'busy' (en cours, en pause), ou rien.
+function badge(tab, text, kind) {
+  const b = $('badge-' + tab);
+  b.textContent = text || '';
+  b.className = 'badge' + (kind ? ' ' + kind : '');
+}
+let added = [];
+let currentPath = null;
+
+function textButton(label, onClick, className) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = onClick;
+  if (className) b.className = className;
+  return b;
+}
+
+// Prise barrée.
+function unpluggedIcon() {
+  const t = document.createElement('template');
+  t.innerHTML = '<svg class="unplugged" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2v5M16 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5M3 3l18 18"/></svg>';
+  return t.content.firstChild;
+}
+
+function render(state) {
+  added = state.directories.map(d => d.path);
+  $('list').replaceChildren(...state.directories.map(d => {
+    const li = document.createElement('li');
+    const info = document.createElement('div');
+    const p = document.createElement('div');
+    p.className = 'path';
+    p.textContent = d.path;
+    const m = document.createElement('div');
+    m.className = 'meta' + (d.error ? ' bad' : '');
+    if (d.unplugged) m.append(unpluggedIcon());
+    m.append(d.unplugged ? 'Support non branché : ' + d.unplugged : d.error === 'ENOENT' ? 'Dossier introuvable' : d.error ? 'Illisible (' + d.error + ')' : d.videos + ' vidéo' + (d.videos > 1 ? 's' : ''));
+    info.append(p, m);
+    (d.unreadable || []).forEach(u => {
+      const x = document.createElement('div');
+      x.className = 'meta bad';
+      x.textContent = 'Sous-dossier illisible (' + u.code + ') : ' + u.path;
+      info.append(x);
+    });
+    li.append(info, textButton('Retirer', () => call('/api/directories/remove', { path: d.path }), 'secondary'));
+    return li;
+  }));
+  $('urls').replaceChildren(...state.urls.map(u => {
+    const c = document.createElement('code');
+    c.textContent = u;
+    return c;
+  }));
+  const problems = state.directories.filter(d => d.error || (d.unreadable || []).length).length;
+  badge('library', problems ? problems + ' à vérifier' : '', 'busy');
+  if (state.visuals) renderVisuals(state.visuals);
+  if (state.access) renderAccess(state.access);
+  if (state.https) renderHttps(state.https);
+  updateSelect();
+}
+
+function renderVisuals(v) {
+  const p = v.progress;
+  $('progress').hidden = !p;
+  badge('visuals', p ? Math.floor(p.ratio * 100) + ' %' : '', 'busy');
+  if (p) {
+    const percent = Math.floor(p.ratio * 100);
+    $('progress-bar').firstElementChild.style.width = p.ratio * 100 + '%';
+    $('progress-bar').setAttribute('aria-valuenow', percent);
+    $('progress-text').textContent = percent + ' % · reste ' + p.left;
+    $('progress-titles').textContent = p.totalTitles ? 'Films et séries ' + p.titles + '/' + p.totalTitles + (p.current ? ' › ' + p.current : '') : '';
+    $('progress-episodes').textContent = p.totalEpisodes ? 'Épisodes ' + p.episodes + '/' + p.totalEpisodes +
+      (p.paused ? ' › en pause pendant la lecture' : p.extracting.length ? ' › extraction : ' + p.extracting.join(', ') : '') : '';
+  }
+  $('progress-done').textContent = !p && v.lastRun ? 'Dernière recherche terminée à ' +
+    new Date(v.lastRun.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + ' : ' + v.lastRun.count +
+    ' élément' + (v.lastRun.count > 1 ? 's' : '') + ' en ' + v.lastRun.took + '.' : '';
+  renderSegments(v.segments);
+  $('visuals-status').textContent = v.online + ' films et séries sur ' + v.titles + ' avec un visuel trouvé en ligne · ' + v.categorized + ' classés par catégorie · ' +
+    v.episodes + ' miniatures d\'épisodes' + (v.tmdb ? ' · clé TMDB active' : '') + ' · dossier : ' + v.dir;
+}
+
+function renderAccess(a) {
+  $('access-status').dataset.enabled = a.enabled ? '1' : '';
+  $('access-status').textContent = a.enabled
+    ? 'Activé · ' + a.devices + ' appareil' + (a.devices > 1 ? 's' : '') + ' connecté' + (a.devices > 1 ? 's' : '') + ' depuis l\'extérieur'
+    : 'Désactivé : aucun code choisi, tout accès depuis Internet est refusé.';
+  const sel = $('access-quality');
+  if (document.activeElement !== sel) {
+    sel.replaceChildren(...a.qualities.map(q => {
+      const o = document.createElement('option');
+      o.value = q.id;
+      o.textContent = q.label;
+      return o;
+    }));
+    sel.value = a.quality;
+  }
+  $('access-revoke').disabled = !a.devices;
+  $('access-disable').disabled = !a.enabled;
+}
+
+function renderHttps(h) {
+  const active = $('access-status').dataset.enabled === '1';
+  badge('access', h.enabled && h.state === 'running' && active ? 'en ligne' : h.enabled && h.state !== 'running' ? 'à vérifier' : '',
+    h.enabled && h.state === 'running' && active ? 'on' : 'busy');
+  if (document.activeElement !== $('https-host')) $('https-host').value = h.hostname;
+  $('https-toggle').textContent = h.enabled ? 'Désactiver le HTTPS' : 'Activer le HTTPS';
+  $('https-toggle').dataset.enabled = h.enabled ? '1' : '';
+  const states = { off: 'Désactivé', missing: 'Caddy introuvable', starting: 'Démarrage', running: 'En service', error: 'Problème' };
+  $('https-status').textContent = !h.enabled ? 'Désactivé.' :
+    states[h.state] + (h.message && h.message !== 'En service' ? ' · ' + h.message : '') +
+    (h.state === 'running' ? ' · adresse : https://' + h.hostname : '');
+}
+
+async function accessCall(body, done) {
+  const data = await call('/api/access', body);
+  $('access-msg').textContent = data ? done : $('error').textContent;
+  return data;
+}
+
+function renderSegments(s) {
+  if (!s) return;
+  const p = s.progress;
+  $('seg-progress').hidden = !p;
+  if (p) {
+    const ratio = p.total ? p.done / p.total : 0;
+    $('seg-bar').firstElementChild.style.width = ratio * 100 + '%';
+    $('seg-bar').setAttribute('aria-valuenow', Math.floor(ratio * 100));
+    $('seg-text').textContent = 'Épisodes ' + p.done + '/' + p.total + (s.stopped ? ' › en pause' : p.paused ? ' › en pause pendant la lecture' : p.current ? ' › ' + p.current : '');
+  }
+  badge('segments', s.stopped ? 'en pause' : p ? p.done + '/' + p.total : '', 'busy');
+  const toggle = $('seg-toggle');
+  toggle.hidden = false;
+  toggle.textContent = s.stopped ? 'Reprendre l\'analyse' : 'Mettre l\'analyse en pause';
+  toggle.dataset.stopped = s.stopped ? '1' : '';
+  $('seg-status').textContent = (s.stopped ? 'En pause · ' : '') + s.analyzed + ' épisodes analysés · générique de début trouvé pour ' + s.intros + ' · générique de fin pour ' + s.credits;
+}
+
+async function call(url, body) {
+  $('error').textContent = '';
+  try {
+    const res = await fetch(url, body === undefined ? {} : {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    render(data);
+    return data;
+  } catch (e) {
+    $('error').textContent = e.message;
+    return false;
+  }
+}
+
+function updateSelect() {
+  const already = added.includes(currentPath);
+  $('select').disabled = already || !currentPath;
+  $('select').textContent = already ? 'Dossier déjà ajouté' : 'Ajouter ce dossier';
+}
+
+// En cas d'erreur, on reste sur le dossier affiché.
+async function openFolder(target) {
+  $('error').textContent = '';
+  try {
+    const res = await fetch('/api/browse' + (target ? '?path=' + encodeURIComponent(target) : ''));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    renderBrowser(data);
+  } catch (e) {
+    $('error').textContent = e.message;
+  }
+}
+
+function renderBrowser(data) {
+  currentPath = data.path;
+  $('browser').hidden = false;
+  $('shortcuts').replaceChildren(...data.shortcuts.map(s =>
+    textButton(s.name, () => openFolder(s.path), 'secondary')
+  ));
+  const crumbs = [];
+  data.crumbs.forEach((c, i) => {
+    if (i > 1) {
+      const sep = document.createElement('span');
+      sep.textContent = '/';
+      crumbs.push(sep);
+    }
+    crumbs.push(textButton(c.name, () => openFolder(c.path)));
+  });
+  $('crumbs').replaceChildren(...crumbs);
+
+  const rows = [];
+  if (data.parent) rows.push(textButton('↑ Dossier parent', () => openFolder(data.parent)));
+  data.dirs.forEach(d => rows.push(textButton('📁 ' + d.name, () => openFolder(d.path))));
+  const items = rows.map(b => {
+    const li = document.createElement('li');
+    li.append(b);
+    return li;
+  });
+  if (!data.dirs.length) {
+    const li = document.createElement('li');
+    li.className = 'none';
+    li.textContent = 'Aucun sous-dossier';
+    items.push(li);
+  }
+  $('folders').replaceChildren(...items);
+  $('folders').scrollTop = 0;
+  updateSelect();
+}
+
+$('open').onclick = () => openFolder(currentPath);
+$('close').onclick = () => { $('browser').hidden = true; };
+$('select').onclick = () => call('/api/directories', { path: currentPath });
+const KINDS = { movie: 'Film', series: 'Série', episode: 'Épisode' };
+
+// Montre la liste des fiches à supprimer ; résout true si l'utilisateur accepte (Échap : non).
+function confirmClean(c, plural) {
+  $('clean-title').textContent = 'Supprimer ' + plural(c.removable) + ' de l\'index ?';
+  $('clean-warning').textContent = [
+    c.empty.length ? 'Attention, aucune vidéo trouvée dans :\n' + c.empty.join('\n') + '\nSi c\'est un disque débranché, annule.' : '',
+    c.unreadable.length ? 'Attention, sous-dossier illisible :\n' + c.unreadable.join('\n') +
+      '\nSi une fiche de la liste vient de là, annule.' : ''
+  ].filter(Boolean).join('\n\n');
+  $('clean-list').replaceChildren(...c.list.map(x => {
+    const li = document.createElement('li');
+    const m = document.createElement('div');
+    m.className = 'meta';
+    m.textContent = [KINDS[x.kind], x.from].filter(Boolean).join(' · ');
+    li.append(x.title, m);
+    return li;
+  }));
+  const dialog = $('clean');
+  return new Promise(resolve => {
+    dialog.returnValue = '';
+    dialog.onclose = () => resolve(dialog.returnValue === 'ok');
+    dialog.showModal();
+    $('clean-list').scrollTop = 0;
+  });
+}
+$('clean-ok').onclick = () => $('clean').close('ok');
+$('clean-cancel').onclick = () => $('clean').close('');
+
+// Relit les dossiers, puis supprime de l'index (après confirmation) les fiches dont la vidéo n'existe plus.
+async function refresh() {
+  const plural = n => n + ' fiche' + (n > 1 ? 's' : '');
+  const keptText = c => c.kept ? ' ' + plural(c.kept) + ' gardée' + (c.kept > 1 ? 's' : '') + ' : ' +
+    (c.unplugged.length ? 'support non branché (' + c.unplugged.join(', ') + ').' : c.unreadable.length ? 'sous-dossier illisible (' + c.unreadable.join(', ') + ').' : 'dossier illisible.') : '';
+  let data = await call('/api/rescan', {});
+  while (data && data.cleanup.removable) {
+    const c = data.cleanup;
+    if (!await confirmClean(c, plural)) return 'Catalogue actualisé, aucune fiche supprimée.' + keptText(c);
+    data = await call('/api/rescan', { approved: c.token });
+  }
+  if (!data) return '';
+  return (data.cleanup.removed ? 'Catalogue actualisé, ' + plural(data.cleanup.removed) + ' supprimée' + (data.cleanup.removed > 1 ? 's' : '') + '.'
+    : 'Catalogue actualisé, rien à supprimer.') + keptText(data.cleanup);
+}
+$('rescan').onclick = async () => {
+  $('rescan').disabled = true;
+  $('rescan-status').textContent = 'Actualisation…';
+  try {
+    $('rescan-status').textContent = await refresh();
+  } finally {
+    $('rescan').disabled = false;
+  }
+};
+$('https-toggle').onclick = () => {
+  const enabled = !$('https-toggle').dataset.enabled;
+  call('/api/https', { hostname: $('https-host').value, enabled });
+};
+$('seg-toggle').onclick = () => call('/api/segments', { paused: !$('seg-toggle').dataset.stopped });
+$('access-save').onclick = async () => {
+  if (await accessCall({ code: $('access-code').value }, 'Code enregistré. Les appareils connectés avant devront saisir le nouveau code.')) $('access-code').value = '';
+};
+$('access-quality').onchange = () => accessCall({ quality: $('access-quality').value }, 'Qualité enregistrée : elle s\'applique à la prochaine vidéo lancée.');
+$('access-revoke').onclick = () => {
+  if (confirm('Déconnecter tous les appareils ? Ils devront saisir le code à nouveau.')) accessCall({ revoke: true }, 'Tous les appareils sont déconnectés.');
+};
+$('access-disable').onclick = () => {
+  if (confirm('Désactiver l\'accès depuis l\'extérieur ? Le code est effacé et les appareils déconnectés.')) accessCall({ disable: true }, 'Accès extérieur désactivé.');
+};
+$('tmdb-save').onclick = async () => {
+  if (await call('/api/visuals', { tmdbKey: $('tmdb').value })) $('tmdb').value = '';
+};
+call('/api/directories');
+// Barre de progression : chaque seconde, sans redessiner la liste des dossiers.
+setInterval(async () => {
+  if (document.hidden) return;
+  try {
+    const res = await fetch('/api/visuals');
+    if (res.ok) renderVisuals(await res.json());
+  } catch (e) { /* serveur arrêté */ }
+}, 1000);
+// Dossiers et supports branchés : toutes les 5 secondes.
+setInterval(async () => {
+  try {
+    const res = await fetch('/api/directories');
+    if (res.ok) render(await res.json());
+  } catch (e) { /* serveur arrêté */ }
+}, 5000);
+</script>
+</body>
+</html>
