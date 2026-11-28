@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Installer VidéoBox sur la TV</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 32px; background: #141414; color: #eee; font: 14px/1.5 -apple-system, system-ui, sans-serif; -webkit-user-select: none; }
+  h1 { margin: 0 0 4px; font-size: 22px; }
+  h1 b { color: #e50914; }
+  p { color: #aaa; margin: 0 0 18px; }
+  label { display: block; margin: 14px 0 6px; font-weight: 600; }
+  label small { font-weight: 400; color: #888; }
+  input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #333; background: #1f1f1f; color: #fff; font: inherit; -webkit-user-select: text; }
+  input:focus { outline: none; border-color: #e50914; }
+  .row { display: flex; gap: 10px; margin-top: 20px; align-items: center; }
+  button { padding: 10px 18px; border: 0; border-radius: 8px; background: #333; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  button.primary { background: #e50914; }
+  button:disabled { opacity: .5; cursor: default; }
+  .check { display: flex; gap: 8px; align-items: center; color: #bbb; margin-left: auto; }
+  .check input { width: auto; }
+  #status { margin-top: 16px; min-height: 22px; font-weight: 600; }
+  #status.ok { color: #4cd685; }
+  #status.err { color: #ff7a7a; }
+  pre { margin: 12px 0 0; height: 150px; overflow: auto; padding: 10px 12px; background: #0b0b0b; border-radius: 8px; color: #9a9a9a; font: 11.5px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; -webkit-user-select: text; }
+  details { margin-top: 18px; color: #aaa; }
+  summary { cursor: pointer; color: #ddd; font-weight: 600; }
+  ol { padding-left: 20px; margin: 8px 0 0; }
+  li { margin-bottom: 4px; }
+</style>
+</head>
+<body>
+  <h1>Installer Vidéo<b>Box</b> sur la TV</h1>
+  <p>Envoie l'appli sur une TV LG webOS en mode développeur. Pour une mise à jour, il suffit de cliquer sur « Installer ».</p>
+
+  <label for="host">Adresse IP de la TV</label>
+  <input id="host" placeholder="ex. 192.168.1.21" spellcheck="false" autocomplete="off">
+
+  <label for="pass">Passphrase <small>— seulement la première fois, ou pour une autre TV</small></label>
+  <input id="pass" placeholder="6 caractères affichés par l'appli Developer Mode" spellcheck="false" autocomplete="off" maxlength="6">
+
+  <div class="row">
+    <button id="install" class="primary">Installer</button>
+    <button id="launch">Lancer sur la TV</button>
+    <label class="check"><input type="checkbox" id="autolaunch" checked> Lancer après l'installation</label>
+  </div>
+
+  <div id="status"></div>
+  <pre id="log"></pre>
+
+  <details>
+    <summary>Préparer la TV (une seule fois)</summary>
+    <ol>
+      <li>Sur la TV, installe l'appli <b>Developer Mode</b> depuis le magasin LG et connecte-toi avec un compte développeur LG (gratuit).</li>
+      <li>Active <b>Dev Mode Status</b> (la TV redémarre), puis <b>Key Server</b>.</li>
+      <li>Recopie ici l'<b>adresse IP</b> et la <b>passphrase</b> affichées par Developer Mode, puis clique sur « Installer ».</li>
+      <li>Le mode développeur expire au bout de 50 heures : ouvre l'appli Developer Mode et clique sur <b>Extend</b> de temps en temps.</li>
+    </ol>
+  </details>
+
+<script>
+  var $ = function (id) { return document.getElementById(id); };
+  var busy = false;
+
+  function setStatus(text, kind) {
+    $('status').textContent = text;
+    $('status').className = kind || '';
+  }
+
+  function log(line) {
+    var el = $('log');
+    el.textContent += line + '\n';
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function setBusy(on) {
+    busy = on;
+    $('install').disabled = on;
+    $('launch').disabled = on;
+  }
+
+  window.tv.onLog(log);
+
+  window.tv.info().then(function (info) {
+    if (info.device) {
+      $('host').value = info.device.host;
+      if (info.device.paired) $('pass').placeholder = 'Déjà associée : laisse vide';
+    }
+    if (!info.ipk) { setStatus('Paquet de l\'appli TV introuvable dans l\'application.', 'err'); $('install').disabled = true; }
+  });
+
+  $('install').addEventListener('click', function () {
+    if (busy) return;
+    setBusy(true);
+    $('log').textContent = '';
+    setStatus('Installation en cours… (la TV doit être allumée)');
+    window.tv.install({ host: $('host').value, passphrase: $('pass').value, launch: $('autolaunch').checked }).then(function () {
+      setStatus('Appli installée sur la TV ✓', 'ok');
+      $('pass').value = '';
+      $('pass').placeholder = 'Déjà associée : laisse vide';
+    }, function (e) {
+      setStatus(cleanError(e), 'err');
+    }).then(function () { setBusy(false); });
+  });
+
+  $('launch').addEventListener('click', function () {
+    if (busy) return;
+    setBusy(true);
+    setStatus('Lancement…');
+    window.tv.launch().then(function () { setStatus('Appli lancée sur la TV ✓', 'ok'); }, function (e) {
+      setStatus(cleanError(e), 'err');
+    }).then(function () { setBusy(false); });
+  });
+
+  // « Error invoking remote method 'tv:install': Error: … » → seulement le message utile.
+  function cleanError(e) {
+    var m = String(e && e.message || e).replace(/^.*?Error: /, '');
+    if (/ECONNREFUSED|EHOSTUNREACH|ETIMEDOUT|timed out/i.test(m)) m = 'TV injoignable : vérifie qu\'elle est allumée, en mode développeur, et son adresse IP.';
+    else if (/passphrase|private key/i.test(m)) m = 'Passphrase refusée : recopie celle affichée par Developer Mode (Key Server activé).';
+    return m;
+  }
+</script>
+</body>
+</html>

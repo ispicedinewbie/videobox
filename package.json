@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server/server.js",
     "icons": "node tools/make-icons.js",
+    "app": "cd desktop && npm install && npm run build",
     "package": "ares-package tv-app -o dist",
     "tv:setup": "ares-setup-device",
     "tv:install": "ares-install --device tv dist/com.local.videotheque_1.0.0_all.ipk",

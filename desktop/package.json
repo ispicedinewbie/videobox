@@ -1,0 +1,15 @@
+{
+  "name": "videobox-desktop",
+  "productName": "VideoBox",
+  "version": "1.0.0",
+  "private": true,
+  "description": "VidéoBox pour Mac : application native de la barre des menus (serveur, administration, installation de l'appli TV)",
+  "scripts": {
+    "prepare-vendor": "node scripts/prepare.js",
+    "icons": "node scripts/icons.js",
+    "build": "node scripts/prepare.js && node scripts/icons.js && node scripts/build.js"
+  },
+  "dependencies": {
+    "@webos-tools/cli": "3.2.6"
+  }
+}

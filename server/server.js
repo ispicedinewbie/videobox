@@ -63,7 +63,8 @@ const https = createHttps({
   get: () => config.https,
   set: h => { config.https = h; saveConfig(); }
 });
-const VISUALS_DIR = path.resolve(config.visualsDir || path.join(__dirname, '..', 'visuels'));
+// Application Mac : visuels rangés avec les réglages (VIDEOTHEQUE_VISUALS) ; sinon dans le dossier du projet.
+const VISUALS_DIR = path.resolve(config.visualsDir || process.env.VIDEOTHEQUE_VISUALS || path.join(__dirname, '..', 'visuels'));
 
 function saveConfig() {
   const tmp = CONFIG_PATH + '.tmp';
@@ -1521,6 +1522,21 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) sendJson(res, 400, { error: e.message });
     else res.destroy();
   }
+});
+
+// Lancé par l'application Mac : s'arrête si elle disparaît (plantage, arrêt forcé), avec Caddy (voir https.js).
+const PARENT_PID = Number(process.env.VIDEOBOX_PARENT_PID) || 0;
+if (PARENT_PID) {
+  setInterval(() => {
+    try { process.kill(PARENT_PID, 0); } catch (e) { process.exit(0); }
+  }, 3000).unref();
+}
+
+// Port déjà pris (un autre serveur VidéoBox lancé avec npm start, par exemple) : message clair, puis arrêt.
+server.on('error', e => {
+  if (e.code === 'EADDRINUSE') console.error('Le port ' + PORT + ' est déjà utilisé : un autre serveur VidéoBox tourne sans doute déjà.');
+  else console.error('Serveur :', e.message);
+  process.exit(98);
 });
 
 server.listen(PORT, '0.0.0.0', () => {

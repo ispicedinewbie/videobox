@@ -19,6 +19,7 @@
 
 - [Ce que ça fait](#ce-que-ça-fait)
 - [Comment ça marche](#comment-ça-marche)
+- [Application Mac](#application-mac)
 - [Installation](#installation)
 - [Utilisation](#utilisation)
 - [La bibliothèque](#la-bibliothèque)
@@ -73,6 +74,40 @@
 - Le **serveur** tourne sur l'ordinateur qui contient les vidéos. Il ne lit que les dossiers que tu lui as donnés.
 - L'**appli TV** (`tv-app/`) s'installe sur la TV. Elle est aussi servie aux navigateurs à l'adresse `/tv/`.
 - Rien n'est écrit dans tes dossiers de vidéos. Les visuels et les analyses sont rangés dans `visuels/`, dans le dossier du projet.
+
+---
+
+## Application Mac
+
+La façon la plus simple de faire tourner VidéoBox : une petite application Mac native (Swift) qui vit dans la **barre des menus**, sans terminal ni Homebrew. Tout est fourni dedans : Node (officiel), ffmpeg, ffprobe, Caddy, les outils webOS et le paquet de l'appli TV. Environ 230 Mo installée, 100 Mo en image disque.
+
+**Le menu de l'icône** (petite boîte en haut de l'écran) :
+
+| Entrée | Rôle |
+|---|---|
+| VidéoBox — En marche · N vidéos | État du serveur |
+| Administration… | Ouvre l'administration dans une fenêtre |
+| Ouvrir VidéoBox dans le navigateur | L'appli, version navigateur |
+| Adresse pour la TV | Copie l'adresse à saisir sur la TV |
+| Installer l'appli sur la TV… | Installe ou met à jour l'appli sur la TV, en un clic |
+| Redémarrer le serveur · Journal du serveur | En cas de souci |
+| Dossier des réglages et visuels | Ouvre `~/Library/Application Support/VidéoBox/` |
+| Ouvrir au démarrage du Mac | Lance VidéoBox à l'ouverture de session |
+
+**Installer sur la TV** : saisis l'adresse IP de la TV et, la première fois seulement, la passphrase affichée par l'appli Developer Mode, puis clique sur **Installer**. L'association est partagée avec les outils en ligne de commande (`~/.webos`, `~/.ssh/tv_webos`).
+
+**Réglages et visuels** de l'application sont rangés dans `~/Library/Application Support/VidéoBox/` (et non dans le dossier du projet). Ne lance pas `npm start` en même temps : les deux serveurs utiliseraient le même port, et l'application le signale dans son menu.
+
+### Construire l'application
+
+Sur un Mac Apple Silicon avec les outils de développement d'Apple (`xcode-select --install`, pour compiler le Swift), Homebrew, ffmpeg, Caddy et Google Chrome (pour dessiner les icônes) :
+
+```sh
+brew install ffmpeg caddy
+npm run app
+```
+
+Résultat : `desktop/dist/VideoBox.app` (à glisser dans Applications ; affichée « VidéoBox ») et `desktop/dist/VidéoBox.dmg`. ffmpeg et ses bibliothèques sont copiés depuis Homebrew et rendus autonomes ; Node est téléchargé sur nodejs.org (empreinte SHA-256 vérifiée) ; l'application est signée localement (« ad hoc »). Sur un autre Mac, le premier lancement demande un clic droit › **Ouvrir**, l'application n'étant pas notariée par Apple.
 
 ---
 
@@ -344,6 +379,10 @@ tv-app/
   appinfo.json         description de l'appli webOS
   fredoka-600.woff     police du logo
   icon.png, largeIcon.png
+desktop/
+  VideoBox.swift       application native de la barre des menus : serveur, fenêtres, installation TV
+  tv.html              fenêtre « Installer sur la TV »
+  scripts/             prepare.js (Node, ffmpeg, caddy, outils webOS, .ipk), icons.js, build.js (.app et .dmg)
 tools/
   icon.svg             dessin de l'icône
   make-icons.js        génère les PNG de l'icône (npm run icons)
@@ -358,6 +397,7 @@ tools/
 | `npm run tv:install` | Installe le paquet sur la TV déclarée sous le nom `tv` |
 | `npm run tv:launch` | Lance l'appli sur la TV |
 | `npm run tv:setup` | Gère les TV déclarées (`ares-setup-device`) |
+| `npm run app` | Construit l'application Mac (`desktop/dist/`) |
 | `npm run icons` | Régénère les icônes à partir de `tools/icon.svg` (nécessite Google Chrome) |
 
 ### Variables d'environnement
@@ -366,6 +406,7 @@ tools/
 |---|---|---|
 | `PORT` | `8765` | Port du serveur |
 | `VIDEOTHEQUE_CONFIG` | `server/config.json` | Fichier de réglages |
+| `VIDEOTHEQUE_VISUALS` | `visuels/` du projet | Dossier des visuels (si `visualsDir` n'est pas réglé) |
 | `VIDEOTHEQUE_VOLUMES` | `/Volumes` | Dossier des disques externes |
 | `FFMPEG`, `FFPROBE` | `ffmpeg`, `ffprobe` | Chemins des outils |
 | `CADDY` | cherché dans le `PATH` et Homebrew | Chemin de Caddy |

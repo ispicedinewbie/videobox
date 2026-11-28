@@ -4,3 +4,8 @@ dist
 # Réglages locaux : dossiers, clé TMDB, code d'accès, nom DynDNS
 server/config.json
 server/Caddyfile
+# Application Mac : binaires copiés et paquet construits par desktop/scripts
+desktop/vendor
+desktop/build/icon.icns
+desktop/build/tray*.png
+.DS_Store
