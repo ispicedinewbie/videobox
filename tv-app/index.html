@@ -2,20 +2,32 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<!-- Téléphones et tablettes : la page occupe la largeur réelle de l'écran (sans effet sur la TV). -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>VidéoBox</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <section id="setup" class="screen">
     <h1 class="brand"><svg class="brand-mark" viewBox="0 0 46 46" aria-hidden="true"><g stroke-linejoin="round" stroke-width="2"><path d="M3 17 L12 8 L42 8 L33 17 Z" fill="#ff5a62" stroke="#ff5a62"/><path d="M33 17 L42 8 L42 34 L33 43 Z" fill="#a0040d" stroke="#a0040d"/><path d="M3 17 L33 17 L33 43 L3 43 Z" fill="#e50914" stroke="#e50914"/><path d="M13 23.5 L22.5 30 L13 36.5 Z" fill="#fff" stroke="#fff" stroke-width="1.5"/></g></svg><span class="brand-name">Vidéo<span class="brand-box">Box</span></span></h1>
-    <p>Adresse du serveur, affichée sur la page d'administration de ton ordinateur</p>
-    <input id="server-input" type="text" spellcheck="false" autocomplete="off">
+    <h2 id="setup-title" class="setup-title"></h2>
+    <p>Adresse de la VidéoBox (à la maison : celle affichée dans son administration ; sinon : l'adresse https:// ou le lien d'invitation reçu)</p>
+    <input id="server-input" type="text" spellcheck="false" autocomplete="off" placeholder="ex. 192.168.1.20 ou https://nom.ddns.net">
+    <p>Nom affiché (facultatif)</p>
+    <input id="name-input" type="text" spellcheck="false" autocomplete="off" maxlength="30" placeholder="ex. Chez Paul">
     <div id="code-box" class="hidden">
-      <p>Code d'accès (demandé hors de la maison)</p>
+      <p>Code de l'invitation (demandé hors de la maison)</p>
       <input id="code-input" type="password" inputmode="numeric" autocomplete="off">
     </div>
-    <button id="server-save" class="btn">Se connecter</button>
+    <button id="server-save" class="btn">Enregistrer</button>
     <p id="setup-error" class="error"></p>
+  </section>
+
+  <section id="libs" class="screen hidden">
+    <h1 class="brand"><svg class="brand-mark" viewBox="0 0 46 46" aria-hidden="true"><g stroke-linejoin="round" stroke-width="2"><path d="M3 17 L12 8 L42 8 L33 17 Z" fill="#ff5a62" stroke="#ff5a62"/><path d="M33 17 L42 8 L42 34 L33 43 Z" fill="#a0040d" stroke="#a0040d"/><path d="M3 17 L33 17 L33 43 L3 43 Z" fill="#e50914" stroke="#e50914"/><path d="M13 23.5 L22.5 30 L13 36.5 Z" fill="#fff" stroke="#fff" stroke-width="1.5"/></g></svg><span class="brand-name">Vidéo<span class="brand-box">Box</span></span></h1>
+    <h2 class="setup-title">Bibliothèques</h2>
+    <div id="libs-window"><div id="libs-list"></div></div>
+    <p id="libs-msg"></p>
   </section>
 
   <section id="home" class="screen hidden">
@@ -25,11 +37,12 @@
       <div id="topbar">
         <div class="brand"><svg class="brand-mark" viewBox="0 0 46 46" aria-hidden="true"><g stroke-linejoin="round" stroke-width="2"><path d="M3 17 L12 8 L42 8 L33 17 Z" fill="#ff5a62" stroke="#ff5a62"/><path d="M33 17 L42 8 L42 34 L33 43 Z" fill="#a0040d" stroke="#a0040d"/><path d="M3 17 L33 17 L33 43 L3 43 Z" fill="#e50914" stroke="#e50914"/><path d="M13 23.5 L22.5 30 L13 36.5 Z" fill="#fff" stroke="#fff" stroke-width="1.5"/></g></svg><span class="brand-name">Vidéo<span class="brand-box">Box</span></span></div>
         <div>
-          <button id="btn-search" class="btn small">Rechercher</button>
-          <button id="btn-youtube" class="btn small">YouTube</button>
-          <button id="btn-refresh" class="btn small">Actualiser</button>
-          <button id="btn-server" class="btn small">Serveur</button>
-          <button id="btn-sound" class="btn small">Sons</button>
+          <button id="btn-search" class="btn small icon" aria-label="Rechercher"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 L21 21"/></svg><span class="tip">Rechercher</span></button>
+          <button id="btn-view" class="btn small icon named hidden"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7 H17"/><path d="M14 3.5 L17.5 7 L14 10.5"/><path d="M20 17 H7"/><path d="M10 13.5 L6.5 17 L10 20.5"/></svg><span class="name" id="btn-view-name"></span><span class="tip">Bibliothèque suivante</span></button>
+          <button id="btn-youtube" class="btn small icon" aria-label="YouTube"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="13" rx="2.5"/><path d="M10 8.5 L15 11 L10 13.5 Z" class="fill"/><path d="M8 21 H16"/></svg><span class="tip">YouTube</span></button>
+          <button id="btn-refresh" class="btn small icon" aria-label="Actualiser"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11 A8 8 0 1 0 17.7 16.7"/><path d="M20 4.5 V11 H13.5"/></svg><span class="tip">Actualiser</span></button>
+          <button id="btn-libs" class="btn small icon" aria-label="Bibliothèques"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="4" height="16" rx="1"/><rect x="10" y="4" width="4" height="16" rx="1"/><path d="M15.6 5.6 L19.3 4.7 L22.5 18.4 L18.8 19.3 Z"/></svg><span class="tip">Bibliothèques</span></button>
+          <button id="btn-sound" class="btn small icon" aria-label="Sons"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 9.5 H7.5 L12.5 5 V19 L7.5 14.5 H3.5 Z" class="fill"/><g id="snd-on"><path d="M15.5 9 A4 4 0 0 1 15.5 15"/><path d="M18 6.5 A7.5 7.5 0 0 1 18 17.5"/></g><g id="snd-off"><path d="M16 9.5 L21 14.5"/><path d="M21 9.5 L16 14.5"/></g></svg><span class="tip" id="snd-tip">Sons</span></button>
         </div>
       </div>
       <div id="hero-info">

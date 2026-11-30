@@ -5,9 +5,8 @@
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 461, BACKSPACE: 8, ESC: 27, PLAY: 415, PAUSE: 19, STOP: 413, FF: 417, RW: 412 };
   var ROW_HEIGHT = 440;
   var CARD_WIDTH = 260;
-  var DEFAULT_SERVER = 'http://192.168.1.12:8765';
   var SEEK_SECONDS = 30;
-  var TOP_BUTTONS = ['btn-search', 'btn-youtube', 'btn-refresh', 'btn-server', 'btn-sound'];
+  var TOP_BUTTONS = ['btn-search', 'btn-view', 'btn-youtube', 'btn-refresh', 'btn-libs', 'btn-sound'];
   var SEARCH_KEYS = 'abcdefghijklmnopqrstuvwxyz1234567890'.split('').concat(['espace', 'effacer', 'vider']);
   var SEARCH_COLS = 6;
   var RESULT_COLS = 4;
@@ -20,9 +19,17 @@
   // continu que les navigateurs savent lire, et ne propose en direct que les fichiers qu'ils lisent.
   var BROWSER = !window.PalmServiceBridge;
   var served = /^https?:$/.test(location.protocol) && /\/tv\/?/.test(location.pathname);
-  var server = served ? location.protocol + '//' + location.host : store('server');
-  // Jeton donné par le serveur après le code d'accès (seulement depuis l'extérieur de la maison).
-  var token = store('token') || '';
+  // Bibliothèques : les VidéoBox ajoutées sur cet appareil (la sienne, celles des invitations reçues).
+  // { id, name, url, token } ; token : jeton donné après le code d'invitation (seulement hors de la maison).
+  // viewMode : 'merged' (tout ensemble) ou 'switch' (une à la fois : currentLib).
+  var libs = loadLibs();
+  var viewMode = store('viewMode') === 'switch' ? 'switch' : 'merged';
+  var currentLib = store('currentLib') || '';
+  var libState = {};
+  var editLib = null;
+  var showSource = false;
+  var loadSeq = 0;
+  var libsView = { idx: 0, action: 0, confirm: false };
   var progress = parse(store('progress')) || {};
   // Méthode qui a fonctionné pour chaque vidéo : la suivante démarre sans réessayer les autres.
   // (« modes2 » : mémoire remise à zéro avec l'arrivée de la conversion HEVC 4K.)
@@ -70,9 +77,147 @@
     try { return JSON.parse(text); } catch (e) { return null; }
   }
 
+  /* ---------- Bibliothèques ---------- */
+
+  function isLocalUrl(url) {
+    return /^http:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url);
+  }
+
+  // « https://paul-films.ddns.net » → « paul-films ».
+  function hostLabel(url) {
+    return url.replace(/^https?:\/\//, '').replace(/[:\/].*$/, '').split('.')[0];
+  }
+
+  function defaultName(url, list) {
+    var taken = (list || libs).some(function (l) { return l.name === 'Ma VidéoBox' && l.url !== url; });
+    return isLocalUrl(url) && !taken ? 'Ma VidéoBox' : hostLabel(url);
+  }
+
+  function newLibId(list) {
+    var n = 0;
+    list.forEach(function (l) { n = Math.max(n, Number(String(l.id).slice(1)) || 0); });
+    return 'l' + (n + 1);
+  }
+
+  // Liste enregistrée ; une ancienne installation (un seul serveur) devient la première bibliothèque.
+  // Ouverte depuis un serveur (navigateur, /tv/) : ce serveur est toujours dans la liste.
+  function loadLibs() {
+    var list = parse(store('libs'));
+    if (!list || !list.length) {
+      list = [];
+      var old = store('server');
+      if (old) list.push({ id: 'l1', name: defaultName(old, []), url: old, token: store('token') || '' });
+    }
+    if (served) {
+      var here = location.protocol + '//' + location.host;
+      if (!list.some(function (l) { return l.url === here; })) {
+        list.unshift({ id: newLibId(list), name: defaultName(here, list), url: here, token: '' });
+      }
+    }
+    // Progression et méthodes de lecture d'avant les bibliothèques : rattachées à la première.
+    if (list.length) {
+      ['progress', 'modes2'].forEach(function (key) {
+        var map = parse(store(key)) || {};
+        var out = {};
+        var changed = false;
+        Object.keys(map).forEach(function (id) {
+          if (id.indexOf(':') === -1) changed = true;
+          out[id.indexOf(':') === -1 ? list[0].id + ':' + id : id] = map[id];
+        });
+        if (changed) store(key, JSON.stringify(out));
+      });
+    }
+    store('libs', JSON.stringify(list));
+    return list;
+  }
+
+  function saveLibs() {
+    store('libs', JSON.stringify(libs));
+  }
+
+  function libById(id) {
+    for (var i = 0; i < libs.length; i++) if (libs[i].id === id) return libs[i];
+    return null;
+  }
+
+  // Bibliothèques affichées : toutes (vue fusionnée), ou celle choisie.
+  function shownLibs() {
+    if (viewMode === 'switch' || libs.length < 2) {
+      var lib = libById(currentLib) || libs[0];
+      return lib ? [lib] : [];
+    }
+    return libs.slice();
+  }
+
+  // Identifiants préfixés par la bibliothèque (« l2:… ») : deux serveurs ne se mélangent jamais.
+  // rid : identifiant sur son serveur ; lib : la bibliothèque, pour construire les adresses.
+  function namespace(data, lib) {
+    var p = lib.id + ':';
+    var src = data.items || {};
+    var items = {};
+    function fix(item) {
+      if (item.lib) return item;
+      item.rid = item.id;
+      item.id = p + item.id;
+      item.lib = lib;
+      if (item.seriesId) item.seriesId = p + item.seriesId;
+      if (item.members) item.members = item.members.map(function (m) { return p + m; });
+      if (item.seasons) item.seasons.forEach(function (se) { se.items.forEach(fix); });
+      return item;
+    }
+    Object.keys(src).forEach(function (id) { items[p + id] = fix(src[id]); });
+    var rows = (data.rows || []).map(function (r) {
+      return { title: r.title, ids: (r.ids || []).map(function (id) { return p + id; }) };
+    });
+    return { items: items, rows: rows };
+  }
+
+  // Vue fusionnée : rangées de même nom réunies ; un même film présent dans plusieurs bibliothèques
+  // n'a qu'une carte (celle de la bibliothèque placée le plus haut dans la liste).
+  function mergeLibraries(parts) {
+    if (parts.length === 1) return parts[0].data;
+    var items = {};
+    var firstByTitle = {};
+    var same = {};
+    parts.forEach(function (part) {
+      Object.keys(part.data.items).forEach(function (id) {
+        var it = part.data.items[id];
+        if (!it.type) {
+          var key = plain((it.show || '') + ' ' + it.title);
+          if (firstByTitle[key]) { same[id] = firstByTitle[key]; return; }
+          firstByTitle[key] = id;
+        }
+        items[id] = it;
+      });
+    });
+    var rows = [];
+    var rowByTitle = {};
+    parts.forEach(function (part) {
+      part.data.rows.forEach(function (r) {
+        var row = rowByTitle[r.title];
+        if (!row) {
+          row = rowByTitle[r.title] = { title: r.title, ids: [], seen: {} };
+          rows.push(row);
+        }
+        r.ids.forEach(function (id) {
+          var c = same[id] || id;
+          if (row.seen[c] || !items[c]) return;
+          row.seen[c] = true;
+          row.ids.push(c);
+        });
+      });
+    });
+    // Ajouts récents : les plus récents, toutes bibliothèques confondues.
+    var recent = rowByTitle['Ajouts récents'];
+    if (recent) {
+      recent.ids = recent.ids.slice().sort(function (a, b) { return (items[b].added || 0) - (items[a].added || 0); }).slice(0, 20);
+    }
+    return { items: items, rows: rows.map(function (r) { return { title: r.title, ids: r.ids }; }) };
+  }
+
   function show(name) {
     screen = name;
-    ['setup', 'home', 'series', 'search', 'player'].forEach(function (s) {
+    ['setup', 'libs', 'home', 'series', 'search', 'player'].forEach(function (s) {
       $(s).classList.toggle('hidden', s !== name);
     });
   }
@@ -86,10 +231,11 @@
     return v;
   }
 
-  // Adresse d'une ressource du serveur, avec le jeton d'accès s'il y en a un.
-  function api(path, base) {
-    var k = base && base !== server ? '' : token;
-    return (base || server) + path + (k ? (path.indexOf('?') === -1 ? '?' : '&') + 'k=' + k : '');
+  // Adresse d'une ressource d'une bibliothèque, avec son jeton d'accès s'il y en a un.
+  function api(path, lib) {
+    lib = lib || libs[0];
+    var k = lib.token;
+    return lib.url + path + (k ? (path.indexOf('?') === -1 ? '?' : '&') + 'k=' + k : '');
   }
 
   function postText(url, text, cb) {
@@ -129,33 +275,43 @@
         err.auth = xhr.status === 401;
         err.denied = true;
       }
+      // Partage : trop de lectures en même temps pour cette invitation.
+      if (err && xhr.status === 429) {
+        var limit = parse(xhr.responseText);
+        err = new Error((limit && limit.error) || 'Trop de lectures en même temps');
+        err.limit = true;
+      }
       cb(err, data);
     };
     xhr.onerror = xhr.ontimeout = function () { cb(new Error('Serveur injoignable')); };
     xhr.send();
   }
 
-  /* ---------- Configuration ---------- */
+  /* ---------- Ajout ou correction d'une bibliothèque ---------- */
 
-  // askCode : le serveur demande le code d'accès (TV hors de la maison).
-  function openSetup(message, askCode) {
+  // lib : bibliothèque à corriger (code changé, adresse) ; sans lib : nouvelle bibliothèque.
+  // askCode : le serveur demande le code d'invitation (hors de la maison).
+  function openSetup(message, askCode, lib) {
+    editLib = lib || null;
     show('setup');
-    $('server-input').value = server || DEFAULT_SERVER;
+    $('setup-title').textContent = lib ? 'Bibliothèque « ' + lib.name + ' »' : libs.length ? 'Ajouter une bibliothèque' : 'Bienvenue';
+    $('server-input').value = lib ? lib.url : '';
+    $('name-input').value = lib ? lib.name : '';
     $('code-box').classList.toggle('hidden', !askCode);
     $('code-input').value = '';
     $('setup-error').textContent = message || '';
-    setupIdx = askCode ? 1 : 0;
+    setupIdx = askCode ? 2 : 0;
     updateSetupFocus();
   }
 
   function setupFields() {
-    return $('code-box').classList.contains('hidden') ? ['server-input', 'server-save'] : ['server-input', 'code-input', 'server-save'];
+    return $('code-box').classList.contains('hidden') ? ['server-input', 'name-input', 'server-save'] : ['server-input', 'name-input', 'code-input', 'server-save'];
   }
 
   function updateSetupFocus() {
     var fields = setupFields();
     setupIdx = Math.min(setupIdx, fields.length - 1);
-    ['server-input', 'code-input', 'server-save'].forEach(function (id) {
+    ['server-input', 'name-input', 'code-input', 'server-save'].forEach(function (id) {
       $(id).classList.toggle('focused', id === fields[setupIdx]);
     });
     var el = $(fields[setupIdx]);
@@ -163,66 +319,265 @@
     else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   }
 
+  // Adresse saisie, ou lien d'invitation collé (« https://nom.ddns.net/?invitation=12345678 ») : le code suit.
   function submitServer() {
-    var value = normalizeServer($('server-input').value);
+    var raw = $('server-input').value;
+    var inv = /[?&]invitation=(\d{6,12})/.exec(raw);
+    var value = normalizeServer(raw.replace(/[?#].*$/, '').replace(/\/tv\/?$/, ''));
     if (!value) return;
-    var code = $('code-box').classList.contains('hidden') ? '' : $('code-input').value.replace(/\D/g, '');
-    $('setup-error').textContent = 'Connexion…';
-    if (code) {
-      postText(value + '/api/login', code, function (err, data) {
-        if (err) {
-          $('setup-error').textContent = err.message === 'Serveur injoignable' ? 'Impossible de joindre ' + value + '.' : err.message + '.';
-          $('code-input').value = '';
-          return;
-        }
-        server = value;
-        store('server', server);
-        token = data.token || '';
-        store('token', token);
-        connect(value);
-      });
+    var dup = libs.filter(function (l) { return l.url === value && l !== editLib; })[0];
+    if (dup) {
+      $('setup-error').textContent = 'Cette bibliothèque est déjà dans la liste (« ' + dup.name + ' »).';
       return;
     }
-    connect(value);
+    var name = $('name-input').value.replace(/^\s+|\s+$/g, '').slice(0, 30) || defaultName(value);
+    var code = inv ? inv[1] : $('code-box').classList.contains('hidden') ? '' : $('code-input').value.replace(/\D/g, '');
+    var lib = { id: editLib ? editLib.id : newLibId(libs), name: name, url: value,
+      token: editLib && editLib.url === value ? editLib.token : '' };
+    $('setup-error').textContent = 'Connexion…';
+    if (!code) { tryLib(lib); return; }
+    postText(value + '/api/login', code, function (err, data) {
+      if (err) {
+        $('setup-error').textContent = err.message === 'Serveur injoignable' ? 'Impossible de joindre ' + value + '.' : err.message + '.';
+        $('code-input').value = '';
+        return;
+      }
+      lib.token = data.token || '';
+      tryLib(lib);
+    });
   }
 
-  function connect(value) {
-    var sameServer = value === server;
-    getJson(api('/api/library', sameServer ? null : value), function (err, data) {
+  // La bibliothèque répond : elle est enregistrée (ajoutée, ou mise à jour), puis affichée.
+  function tryLib(lib) {
+    getJson(api('/api/library', lib), function (err) {
       if (err && err.denied) {
-        openSetup(err.auth ? 'Hors de la maison, le serveur demande le code d\'accès choisi dans son administration.' : err.message + '.', err.auth);
-        $('server-input').value = value;
-        if (!sameServer) { server = value; store('server', server); token = ''; store('token', ''); }
+        $('code-box').classList.remove('hidden');
+        $('setup-error').textContent = err.auth ? 'Hors de la maison, cette VidéoBox demande le code de ton invitation.' : err.message + '.';
+        setupIdx = 2;
+        updateSetupFocus();
         return;
       }
       if (err) {
-        $('setup-error').textContent = 'Impossible de joindre ' + value + '. Vérifie que le serveur est lancé, et l\'adresse (à la maison : celle affichée dans l\'administration ; ailleurs : l\'adresse https://).';
+        $('setup-error').textContent = 'Impossible de joindre ' + lib.url + '. Vérifie que la VidéoBox est allumée, et l\'adresse (à la maison : celle affichée dans son administration ; ailleurs : l\'adresse https://).';
         return;
       }
-      if (!sameServer) { token = ''; store('token', ''); }
-      server = value;
-      store('server', server);
-      applyLibrary(data);
+      var old = editLib && libById(editLib.id);
+      if (old) libs[libs.indexOf(old)] = lib;
+      else libs.push(lib);
+      saveLibs();
+      // Nouvelle bibliothèque en vue « une à la fois » : c'est elle qu'on affiche.
+      if (!old && viewMode === 'switch') setCurrentLib(lib.id);
+      editLib = null;
+      loadLibrary();
     });
+  }
+
+  function setCurrentLib(id) {
+    currentLib = id;
+    store('currentLib', id);
+  }
+
+  /* ---------- Écran « Bibliothèques » ---------- */
+
+  // Lignes : le mode d'affichage, chaque bibliothèque (actions ◀ ▶), puis « Ajouter ».
+  var LIB_ACTIONS = ['Afficher', 'Code / adresse', 'Retirer'];
+
+  function openLibs(message) {
+    show('libs');
+    libsView.confirm = false;
+    libsView.action = 0;
+    libsView.idx = Math.min(libsView.idx, libs.length + 1);
+    $('libs-msg').textContent = message || '';
+    renderLibs();
+  }
+
+  function libStatus(lib) {
+    var st = libState[lib.id];
+    var where = lib.url.replace(/^https?:\/\//, '');
+    if (!st) return where;
+    if (st.ok) return where + (st.share ? ' · invitation « ' + st.share + ' »' : '');
+    return where + (st.auth ? ' · code demandé' : st.denied ? ' · accès refusé' : ' · injoignable');
+  }
+
+  function renderLibs() {
+    var list = $('libs-list');
+    list.innerHTML = '';
+    var rowsDef = [{ kind: 'mode' }].concat(libs.map(function (l) { return { kind: 'lib', lib: l }; }), [{ kind: 'add' }]);
+    rowsDef.forEach(function (r, i) {
+      var el = document.createElement('div');
+      var focused = i === libsView.idx;
+      el.className = 'lib-row' + (focused ? ' focused' : '') + (r.kind !== 'lib' ? ' lib-' + r.kind : '');
+      el.setAttribute('data-i', i);
+      var main = document.createElement('div');
+      main.className = 'lib-main';
+      var name = document.createElement('div');
+      name.className = 'lib-name';
+      var meta = document.createElement('div');
+      meta.className = 'lib-meta';
+      if (r.kind === 'mode') {
+        name.textContent = 'Affichage : ' + (viewMode === 'merged' ? 'tout ensemble' : 'une bibliothèque à la fois');
+        meta.textContent = viewMode === 'merged' ? 'Toutes les bibliothèques réunies sur l\'accueil (OK pour changer)' :
+          'Le bouton en haut de l\'accueil passe de l\'une à l\'autre (OK pour changer)';
+      } else if (r.kind === 'add') {
+        name.textContent = '+ Ajouter une bibliothèque';
+        meta.textContent = 'Adresse et code reçus, ou lien d\'invitation';
+      } else {
+        var shown = viewMode === 'switch' && (libById(currentLib) || libs[0]) === r.lib;
+        name.textContent = r.lib.name + (shown ? '  ✓' : '');
+        meta.textContent = libStatus(r.lib);
+      }
+      main.appendChild(name);
+      main.appendChild(meta);
+      el.appendChild(main);
+      if (r.kind === 'lib' && focused) {
+        var acts = document.createElement('div');
+        acts.className = 'lib-actions';
+        LIB_ACTIONS.forEach(function (label, a) {
+          var b = document.createElement('span');
+          b.className = 'lib-action' + (a === libsView.action ? ' focused' : '');
+          b.setAttribute('data-a', a);
+          b.textContent = a === 2 && libsView.confirm ? 'Retirer ? OK' : label;
+          acts.appendChild(b);
+        });
+        el.appendChild(acts);
+      }
+      list.appendChild(el);
+    });
+    var focusedRow = list.children[libsView.idx];
+    translate(list, 0, -Math.max(0, (focusedRow ? focusedRow.offsetTop : 0) - 360));
+  }
+
+  function libsKey(code) {
+    var n = libs.length + 2;
+    var i = libsView.idx;
+    var lib = i >= 1 && i <= libs.length ? libs[i - 1] : null;
+    if (code === KEY.BACK || code === KEY.BACKSPACE || code === KEY.ESC) {
+      if (libs.length) loadLibrary();
+      else window.close();
+      return;
+    }
+    if (code === KEY.UP || code === KEY.DOWN) {
+      libsView.idx = Math.max(0, Math.min(n - 1, i + (code === KEY.UP ? -1 : 1)));
+      libsView.action = 0;
+      libsView.confirm = false;
+    } else if (lib && (code === KEY.LEFT || code === KEY.RIGHT)) {
+      libsView.action = Math.max(0, Math.min(LIB_ACTIONS.length - 1, libsView.action + (code === KEY.LEFT ? -1 : 1)));
+      libsView.confirm = false;
+    } else if (code === KEY.OK) {
+      if (i === 0) {
+        viewMode = viewMode === 'merged' ? 'switch' : 'merged';
+        store('viewMode', viewMode);
+      } else if (i === n - 1) {
+        openSetup();
+        return;
+      } else if (libsView.action === 0) {
+        // Afficher : cette bibliothèque seule (vue « une à la fois »).
+        viewMode = 'switch';
+        store('viewMode', viewMode);
+        setCurrentLib(lib.id);
+        loadLibrary();
+        return;
+      } else if (libsView.action === 1) {
+        openSetup('', true, lib);
+        return;
+      } else if (!libsView.confirm) {
+        libsView.confirm = true;
+      } else {
+        libs.splice(i - 1, 1);
+        saveLibs();
+        // Sa progression de lecture n'a plus de sens.
+        Object.keys(progress).forEach(function (id) { if (id.indexOf(lib.id + ':') === 0) delete progress[id]; });
+        store('progress', JSON.stringify(progress));
+        if (currentLib === lib.id) setCurrentLib(libs[0] ? libs[0].id : '');
+        libsView.confirm = false;
+        libsView.action = 0;
+        libsView.idx = Math.min(i, libs.length);
+        if (!libs.length) { openSetup(); return; }
+      }
+    } else return;
+    renderLibs();
+  }
+
+  // Vue « une à la fois » : bouton de l'accueil qui passe à la bibliothèque suivante.
+  function nextLib() {
+    if (libs.length < 2) return;
+    var cur = libById(currentLib) || libs[0];
+    setCurrentLib(libs[(libs.indexOf(cur) + 1) % libs.length].id);
+    loadLibrary();
+  }
+
+  function renderTopbar() {
+    var switching = viewMode === 'switch' && libs.length > 1;
+    $('btn-view').classList.toggle('hidden', !switching);
+    if (switching) $('btn-view-name').textContent = (libById(currentLib) || libs[0]).name;
+    topIdx = Math.min(topIdx, topButtons().length - 1);
+  }
+
+  function topButtons() {
+    return TOP_BUTTONS.filter(function (id) { return !$(id).classList.contains('hidden'); });
   }
 
   /* ---------- Accueil ---------- */
 
+  // Charge les bibliothèques affichées (en parallèle), puis les réunit. Une bibliothèque injoignable ou qui
+  // demande son code est signalée en haut de l'accueil, sans bloquer les autres.
   function loadLibrary() {
-    getJson(api('/api/library'), function (err, data) {
-      if (err && err.denied) { openSetup(err.auth ? 'Code d\'accès demandé.' : err.message + '.', err.auth); return; }
-      if (err) { openSetup('Impossible de joindre ' + server + '.'); return; }
-      applyLibrary(data);
+    var list = shownLibs();
+    if (!list.length) { openSetup(); return; }
+    var seq = ++loadSeq;
+    var left = list.length;
+    var parts = [];
+    list.forEach(function (lib, i) {
+      getJson(api('/api/library', lib), function (err, data) {
+        if (seq !== loadSeq) return;
+        if (err && err.auth && lib.token) {
+          // Jeton refusé : invitation supprimée, ou nouveau code créé par la personne qui partage.
+          lib.token = '';
+          saveLibs();
+          err.revoked = true;
+        }
+        libState[lib.id] = err ? { error: err.message, auth: !!err.auth, denied: !!err.denied, revoked: !!err.revoked } : { ok: true, share: data.share };
+        if (!err) parts[i] = { lib: lib, data: namespace(data, lib), unplugged: data.unplugged || [] };
+        if (--left) return;
+        finishLoad(list, parts.filter(Boolean));
+      }, list.length > 1 ? 10000 : 15000);
     });
   }
 
+  function finishLoad(list, parts) {
+    if (!parts.length) {
+      var lib = list[0];
+      var st = libState[lib.id];
+      if (list.length > 1) { openLibs('Aucune bibliothèque n\'a répondu.'); return; }
+      if (st.denied) {
+        openSetup(st.auth ? (st.revoked ? 'Accès retiré ou code changé : saisis le code reçu.' : 'Code d\'accès demandé.') : st.error + '.', st.auth, lib);
+        return;
+      }
+      openSetup('Impossible de joindre ' + lib.name + ' (' + lib.url + ').', false, lib);
+      return;
+    }
+    var notes = [];
+    parts.forEach(function (p) {
+      if (!p.unplugged.length) return;
+      notes.push((parts.length > 1 ? p.lib.name + ' : ' : '') + (p.unplugged.length > 1 ? 'supports non branchés : ' : 'support non branché : ') + p.unplugged.join(', '));
+    });
+    list.forEach(function (lib) {
+      var st = libState[lib.id];
+      if (!st.ok) notes.push(lib.name + (st.auth ? ' : code demandé (bouton Bibliothèques)' : ' : injoignable'));
+    });
+    showSource = list.length > 1;
+    applyLibrary(mergeLibraries(parts), notes);
+  }
+
   // Chaque film ou série est envoyé une fois : les rangées (catégories) pointent vers les mêmes objets.
-  function applyLibrary(data) {
+  function applyLibrary(data, notes) {
     if (!opened) { opened = true; Sounds.play('open'); }
     var items = data.items || {};
-    var unplugged = data.unplugged || [];
-    $('unplugged').classList.toggle('hidden', !unplugged.length);
-    $('unplugged-text').textContent = (unplugged.length > 1 ? 'Supports non branchés : ' : 'Support non branché : ') + unplugged.join(', ');
+    notes = notes || [];
+    // Disques débranchés, bibliothèques injoignables ou qui demandent leur code.
+    $('unplugged').classList.toggle('hidden', !notes.length);
+    $('unplugged-text').textContent = notes.join(' · ');
+    renderTopbar();
     library = (data.rows || []).map(function (row) {
       return { title: row.title, items: (row.ids || []).map(function (id) { return items[id]; }).filter(Boolean) };
     });
@@ -270,18 +625,20 @@
   }
 
   function colorFor(id) {
-    return COLORS[parseInt(id.slice(0, 4), 16) % COLORS.length];
+    var h = 0;
+    for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 65521;
+    return COLORS[h % COLORS.length];
   }
 
   // Une saga prend l'image d'un de ses films (posterId).
   // r=1 : nouvelle adresse, pour ne plus lire les images gardées une heure en cache par les anciennes versions.
   function posterUrl(item) {
-    return api('/poster/' + (item.posterId || item.id) + '?r=1');
+    return api('/poster/' + (item.posterId || item.rid) + '?r=1', item.lib);
   }
 
   // Image large (fond d'écran) : bannière, fond TVmaze, ou scène tirée de la vidéo.
   function wideUrl(item) {
-    return api('/poster/' + (item.wideId || item.id) + '?w=1&r=1');
+    return api('/poster/' + (item.wideId || item.rid) + '?w=1&r=1', item.lib);
   }
 
   // Fond du grand visuel (accueil) ou d'une page : l'image large si elle existe, sinon l'affiche
@@ -327,6 +684,13 @@
       el.textContent = badge;
       card.appendChild(el);
     }
+    // Vue fusionnée : d'où vient la vidéo (seulement pour les bibliothèques des autres).
+    if (showSource && item.lib && item.lib !== libs[0]) {
+      var src = document.createElement('div');
+      src.className = 'card-source';
+      src.textContent = item.lib.name;
+      card.appendChild(src);
+    }
     var p = progress[item.id];
     if (p && p.d) {
       var bar = document.createElement('div');
@@ -370,7 +734,9 @@
     }
     var empty = $('empty');
     empty.classList.toggle('hidden', rows.length > 0);
-    empty.textContent = "Aucune vidéo pour l'instant. Sur ton ordinateur, ouvre http://localhost:8765/admin et ajoute un dossier.";
+    var own = shownLibs().length === 1 && isLocalUrl(shownLibs()[0].url);
+    empty.textContent = own ? "Aucune vidéo pour l'instant. Sur ton ordinateur, ouvre http://localhost:8765/admin et ajoute un dossier." :
+      "Aucune vidéo à afficher pour l'instant.";
     updateFocus(true);
   }
 
@@ -388,7 +754,7 @@
   function updateFocus(scroll) {
     clearFocus();
     if (area === 'top') {
-      $(TOP_BUTTONS[topIdx]).classList.add('focused');
+      $(topButtons()[topIdx]).classList.add('focused');
       if (!rows.length) { updateHero(null); }
       return;
     }
@@ -412,6 +778,7 @@
     else if (item && item.show) meta = item.show + ' · ' + item.ext.toUpperCase();
     else if (item) meta = (genres || 'Film · ') + item.ext.toUpperCase();
     $('hero-title').textContent = item ? (item.show ? item.show + ' – ' + item.title : item.title) : '';
+    if (item && showSource && item.lib) meta += (meta ? ' · ' : '') + item.lib.name;
     $('hero-meta').textContent = meta;
     // Un épisode : sa miniature (scène de l'épisode), sinon l'image large de sa série.
     var series = item && item.seriesId && seriesById[item.seriesId];
@@ -425,15 +792,16 @@
     }
     if (area === 'top') {
       if (code === KEY.LEFT) topIdx = Math.max(0, topIdx - 1);
-      else if (code === KEY.RIGHT) topIdx = Math.min(TOP_BUTTONS.length - 1, topIdx + 1);
+      else if (code === KEY.RIGHT) topIdx = Math.min(topButtons().length - 1, topIdx + 1);
       else if (code === KEY.DOWN && rows.length) area = 'rows';
       else if (code === KEY.OK) {
-        var button = TOP_BUTTONS[topIdx];
+        var button = topButtons()[topIdx];
         if (button === 'btn-search') openSearch();
+        else if (button === 'btn-view') nextLib();
         else if (button === 'btn-youtube') openYoutube();
         else if (button === 'btn-refresh') loadLibrary();
         else if (button === 'btn-sound') toggleSound();
-        else openSetup();
+        else openLibs();
         return;
       } else return;
       updateFocus(true);
@@ -860,8 +1228,13 @@
     saveTimer = setInterval(saveProgress, 5000);
     wakeUi();
     // Le serveur indique si la TV sait lire le fichier, sinon il le convertit.
-    getJson(api('/api/play/' + item.id + (BROWSER ? '?browser=1' : '')), function (err, data) {
+    getJson(api('/api/play/' + item.rid + (BROWSER ? '?browser=1' : ''), item.lib), function (err, data) {
       if (!current || current.item !== item) return;
+      if (err && err.limit) {
+        closePlayer();
+        showNotice(err.message);
+        return;
+      }
       if (data) {
         current.duration = data.duration || 0;
         current.plan = data.mode;
@@ -886,7 +1259,7 @@
     if (tries >= 30) return;
     segTimer = setTimeout(function () {
       if (!current || current.item !== item) return;
-      getJson(api('/api/segments/' + item.id), function (err, data) {
+      getJson(api('/api/segments/' + item.rid, item.lib), function (err, data) {
         if (!current || current.item !== item) return;
         if (data && data.segments) current.segments = data.segments;
         else if (err || (data && data.segmentsPending)) pollSegments(item, tries + 1);
@@ -921,7 +1294,7 @@
 
   function report(message) {
     if (!current) return;
-    getJson(api('/api/log?m=' + encodeURIComponent(message + ' (' + current.mode + (current.full ? ' complet' : '') + ') : ' + current.item.title) + '&id=' + current.item.id), function () {});
+    getJson(api('/api/log?m=' + encodeURIComponent(message + ' (' + current.mode + (current.full ? ' complet' : '') + ') : ' + current.item.title) + '&id=' + current.item.rid, current.item.lib), function () {});
   }
 
   // Certaines vidéos bloquent le lecteur de la TV sans erreur : sans image après
@@ -943,7 +1316,7 @@
     current.token = (current.token || 0) + 1;
     current.mode = 'direct';
     current.resumeAt = at || 0;
-    video.src = api('/video/' + current.item.id);
+    video.src = api('/video/' + current.item.rid, current.item.lib);
     video.load();
     safePlay();
     armWatchdog();
@@ -960,11 +1333,11 @@
     video.pause();
     $('player-time').textContent = 'Conversion…';
     // Le serveur donne le point de départ réel (image clé), pour afficher le bon temps.
-    getJson(api('/api/start/' + item.id + '?t=' + asked + full), function (err, data) {
+    getJson(api('/api/start/' + item.rid + '?t=' + asked + full, item.lib), function (err, data) {
       if (!current || current.item !== item || current.token !== token) return;
       // Même saut demandé à ffmpeg : la vidéo reçue commence à data.t.
       current.offset = !err && data && isFinite(data.t) ? data.t : asked;
-      video.src = api('/stream/' + item.id + '?t=' + asked + full);
+      video.src = api('/stream/' + item.rid + '?t=' + asked + full, item.lib);
       video.load();
       safePlay();
       armWatchdog();
@@ -1119,7 +1492,7 @@
     clearInterval(subTimer);
     if (!sub || sub.kind !== 'text') return;
     showSubtitle('Chargement des sous-titres…');
-    getJson(api('/api/subs/' + item.id + '?s=' + sub.id), function (err, data) {
+    getJson(api('/api/subs/' + item.rid + '?s=' + sub.id, item.lib), function (err, data) {
       if (!current || current.item !== item || current.sub !== sub) return;
       if (err || !data.cues) {
         showSubtitle('');
@@ -1256,7 +1629,8 @@
     else if (code === KEY.UP) { setupIdx = Math.max(0, setupIdx - 1); updateSetupFocus(); }
     else if (code === KEY.OK) submitServer();
     else if (code === KEY.BACK || code === KEY.ESC) {
-      if (server) loadLibrary();
+      editLib = null;
+      if (libs.length) openLibs();
       else window.close();
     }
   }
@@ -1281,7 +1655,7 @@
     box.textContent = 'Vérification du fichier…';
     box.classList.remove('hidden');
     $('player-time').textContent = '';
-    getJson(api('/api/check/' + item.id), function (err, data) {
+    getJson(api('/api/check/' + item.rid, item.lib), function (err, data) {
       if (!current || current.item !== item) return;
       if (err) {
         box.textContent = 'Lecture impossible : le serveur ne répond pas ou doit être relancé. Appuie sur Retour.';
@@ -1335,6 +1709,7 @@
       Sounds.wake();
       var before = navState();
       if (screen === 'setup') setupKey(code);
+      else if (screen === 'libs') libsKey(code);
       else if (screen === 'home') homeKey(code);
       else if (screen === 'series') seriesKey(code);
       else if (screen === 'search') searchKey(code);
@@ -1343,12 +1718,15 @@
     });
 
     // Pointeur de la télécommande Magic Remote.
-    $('rows').addEventListener('mouseover', function (e) {
+    $('rows').addEventListener('mousemove', function (e) {
       var card = closestCard(e.target);
-      if (!card) return;
+      if (!card || !pointerMoved) return;
+      var r = Number(card.getAttribute('data-r'));
+      var c = Number(card.getAttribute('data-c'));
+      if (area === 'rows' && rowIdx === r && cols[r] === c) return;
       area = 'rows';
-      rowIdx = Number(card.getAttribute('data-r'));
-      cols[rowIdx] = Number(card.getAttribute('data-c'));
+      rowIdx = r;
+      cols[r] = c;
       updateFocus(false);
     });
     $('rows').addEventListener('click', function (e) {
@@ -1366,16 +1744,38 @@
       if (card) openSearchResult(Number(card.getAttribute('data-i')));
     });
     $('btn-refresh').addEventListener('click', loadLibrary);
-    $('btn-server').addEventListener('click', function () { openSetup(); });
+    $('btn-libs').addEventListener('click', function () { openLibs(); });
+    $('btn-view').addEventListener('click', nextLib);
+    $('libs-list').addEventListener('click', function (e) {
+      var el = closestClass(e.target, 'lib-row');
+      if (!el) return;
+      libsView.idx = Number(el.getAttribute('data-i'));
+      var act = closestClass(e.target, 'lib-action');
+      libsView.action = act ? Number(act.getAttribute('data-a')) : 0;
+      libsKey(KEY.OK);
+    });
     $('btn-sound').addEventListener('click', toggleSound);
     // Navigateur d'ordinateur : le son ne démarre qu'après un premier geste.
     document.addEventListener('mousedown', Sounds.wake);
     $('server-save').addEventListener('click', submitServer);
+    // Molette ou pavé tactile : vertical pour changer de rangée, horizontal pour avancer dans la rangée.
+    // Les petits mouvements s'additionnent (un pavé tactile envoie des dizaines d'événements par geste).
+    var wheel = { x: 0, y: 0 };
     $('home').addEventListener('wheel', function (e) {
+      e.preventDefault();
+      pointerMoved = false;
       if (!rows.length) return;
-      area = 'rows';
-      rowIdx = Math.max(0, Math.min(rows.length - 1, rowIdx + (e.deltaY > 0 ? 1 : -1)));
-      updateFocus(true);
+      var horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      if (horizontal) wheel.x += e.deltaX; else wheel.y += e.deltaY;
+      var steps = horizontal ? (wheel.x / 80 | 0) : (wheel.y / 80 | 0);
+      if (!steps) return;
+      if (horizontal) wheel.x -= steps * 80; else wheel.y -= steps * 80;
+      if (horizontal) {
+        // La rangée sous le pointeur, sinon celle qui a le focus.
+        var track = closestClass(e.target, 'row-track');
+        if (track) rowIdx = Number(track.id.slice(6));
+        moveHome('x', steps);
+      } else moveHome('y', steps);
     });
     $('tracks').addEventListener('click', function (e) {
       e.stopPropagation();
@@ -1385,11 +1785,13 @@
       chooseTrack(c, menu.cols[c][Number(li.getAttribute('data-i'))].value);
       closeMenu();
     });
-    $('episodes').addEventListener('mouseover', function (e) {
+    $('episodes').addEventListener('mousemove', function (e) {
       var line = closestClass(e.target, 'episode');
-      if (!line || !seriesView) return;
+      if (!line || !seriesView || !pointerMoved) return;
+      var i = Number(line.getAttribute('data-i'));
+      if (seriesView.area === 'episodes' && seriesView.idx === i) return;
       seriesView.area = 'episodes';
-      seriesView.idx = Number(line.getAttribute('data-i'));
+      seriesView.idx = i;
       renderSeries(false);
     });
     $('episodes').addEventListener('click', function (e) {
@@ -1414,6 +1816,91 @@
     });
   }
 
+  /* ---------- Souris et écran tactile ---------- */
+
+  // Le pointeur de la souris n'a pas bougé : quand c'est la page qui défile sous lui (molette, glissement,
+  // touches), il ne doit pas déplacer le focus sur la carte qu'il survole.
+  var pointerMoved = false;
+  var lastPointer = { x: -1, y: -1 };
+  // Écouté avant les cartes (phase de capture) : elles savent ainsi si la souris a vraiment bougé.
+  document.addEventListener('mousemove', function (e) {
+    pointerMoved = e.clientX !== lastPointer.x || e.clientY !== lastPointer.y;
+    lastPointer = { x: e.clientX, y: e.clientY };
+  }, true);
+  document.addEventListener('keydown', function () { pointerMoved = false; }, true);
+
+  function moveHome(axis, n) {
+    if (!rows.length) return;
+    area = 'rows';
+    if (axis === 'x') cols[rowIdx] = Math.max(0, Math.min(rows[rowIdx].items.length - 1, cols[rowIdx] + n));
+    else rowIdx = Math.max(0, Math.min(rows.length - 1, rowIdx + n));
+    updateFocus(true);
+    Sounds.play('move', axis === 'y');
+  }
+
+  // Glissement du doigt (téléphone, tablette) : un pas par carte, rangée ou ligne parcourue, pendant le geste.
+  // Un simple toucher reste un clic (ouvrir la carte).
+  var touch = null;
+  function touchStep(axis) {
+    if (screen === 'home') return axis === 'x' ? CARD_WIDTH : ROW_HEIGHT * 0.6;
+    if (screen === 'series') return axis === 'x' ? 300 : EPISODE_HEIGHT;
+    if (screen === 'search') return RESULT_HEIGHT * 0.6;
+    if (screen === 'libs') return 120;
+    return 0;
+  }
+
+  function swipe(axis, n) {
+    if (screen === 'home') {
+      if (axis === 'x' && touch.row !== null) rowIdx = touch.row;
+      moveHome(axis, n);
+    } else if (screen === 'series' && seriesView) {
+      var v = seriesView;
+      if (axis === 'x') changeSeason(n);
+      else {
+        v.area = 'episodes';
+        v.idx = Math.max(0, Math.min(v.item.seasons[v.season].items.length - 1, v.idx + n));
+      }
+      renderSeries(false);
+      Sounds.play('move', axis === 'y');
+    } else if (screen === 'search' && axis === 'y' && search.results.length) {
+      search.area = 'results';
+      search.result = Math.max(0, Math.min(search.results.length - 1, search.result + n * RESULT_COLS));
+      renderSearch();
+      Sounds.play('move', true);
+    } else if (screen === 'libs' && axis === 'y') {
+      libsView.idx = Math.max(0, Math.min(libs.length + 1, libsView.idx + n));
+      libsView.action = 0;
+      libsView.confirm = false;
+      renderLibs();
+      Sounds.play('move', true);
+    }
+  }
+
+  document.addEventListener('touchstart', function (e) {
+    pointerMoved = false;
+    if (e.touches.length !== 1 || screen === 'player' || screen === 'setup') { touch = null; return; }
+    var t = e.touches[0];
+    var track = closestClass(e.target, 'row-track');
+    touch = { x: t.clientX, y: t.clientY, bx: t.clientX, by: t.clientY, axis: null, row: track ? Number(track.id.slice(6)) : null };
+  });
+  document.addEventListener('touchmove', function (e) {
+    if (!touch) return;
+    var t = e.touches[0];
+    if (!touch.axis) {
+      if (Math.abs(t.clientX - touch.x) < 12 && Math.abs(t.clientY - touch.y) < 12) return;
+      touch.axis = Math.abs(t.clientX - touch.x) > Math.abs(t.clientY - touch.y) ? 'x' : 'y';
+    }
+    e.preventDefault();
+    var step = touchStep(touch.axis) * pageScale;
+    if (!step) return;
+    var moved = touch.axis === 'x' ? touch.bx - t.clientX : touch.by - t.clientY;
+    var n = moved / step | 0;
+    if (!n) return;
+    if (touch.axis === 'x') touch.bx -= n * step; else touch.by -= n * step;
+    swipe(touch.axis, n);
+  }, { passive: false });
+  document.addEventListener('touchend', function () { touch = null; });
+
   function closestClass(el, name) {
     while (el && el !== document) {
       if (el.classList && el.classList.contains(name)) return el;
@@ -1436,7 +1923,8 @@
     return [screen, area, topIdx, rowIdx, cols[rowIdx],
       v ? v.area + ':' + v.season + ':' + v.idx + ':' + (v.item && v.item.id) : '',
       screen === 'search' ? search.area + ':' + search.key + ':' + search.result + ':' + search.query : '',
-      screen === 'setup' ? setupIdx : ''].join('|');
+      screen === 'setup' ? setupIdx : '',
+      screen === 'libs' ? libsView.idx + ':' + libsView.action + ':' + libsView.confirm : ''].join('|');
   }
 
   function navSound(code, before, after) {
@@ -1454,7 +1942,10 @@
   }
 
   function renderSoundButton() {
-    $('btn-sound').textContent = Sounds.isEnabled() ? 'Sons : oui' : 'Sons : non';
+    var on = Sounds.isEnabled();
+    $('snd-on').style.display = on ? '' : 'none';
+    $('snd-off').style.display = on ? 'none' : '';
+    $('snd-tip').textContent = on ? 'Sons : oui' : 'Sons : non';
   }
 
   function toggleSound() {
@@ -1467,11 +1958,13 @@
   // Hors TV, la page (prévue pour 1920 × 1080) est mise à l'échelle de la hauteur de la fenêtre, puis élargie
   // ou allongée (--w, --h) pour remplir toute la fenêtre, quelles que soient ses proportions.
   // Fenêtre étroite (téléphone en hauteur) : échelle prise sur une largeur de 1280, pour garder la mise en page lisible.
+  var pageScale = 1;
   function fitWindow() {
     if (window.PalmServiceBridge) return;
     var w = window.innerWidth;
     var h = window.innerHeight;
     var k = Math.min(h / 1080, w / 1280);
+    pageScale = k;
     document.documentElement.style.setProperty('--w', Math.ceil(w / k) + 'px');
     document.documentElement.style.setProperty('--h', Math.ceil(h / k) + 'px');
     document.body.style.zoom = k;
@@ -1482,7 +1975,21 @@
   Sounds.setEnabled(store('sounds') !== '0');
   renderSoundButton();
   if (!Sounds.supported) $('btn-sound').classList.add('hidden');
+  // YouTube ouvre une appli de la TV : inutile dans un navigateur.
+  if (BROWSER) $('btn-youtube').classList.add('hidden');
   bindEvents();
-  if (server) loadLibrary();
+  // Lien d'invitation (« …/tv/?invitation=12345678 ») : le code est envoyé à ce serveur, puis retiré de l'adresse.
+  var invitation = served && /[?&]invitation=(\d{6,12})/.exec(location.search);
+  if (invitation) {
+    var here = location.protocol + '//' + location.host;
+    var hereLib = libs.filter(function (l) { return l.url === here; })[0];
+    if (window.history && history.replaceState) history.replaceState(null, '', location.pathname);
+    postText(here + '/api/login', invitation[1], function (err, data) {
+      if (err) { openSetup(err.message === 'Serveur injoignable' ? 'Impossible de joindre ' + here + '.' : err.message + '.', true, hereLib); return; }
+      hereLib.token = data.token || '';
+      saveLibs();
+      loadLibrary();
+    });
+  } else if (libs.length) loadLibrary();
   else openSetup();
 })();

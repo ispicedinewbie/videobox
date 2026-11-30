@@ -77,6 +77,25 @@
   #progress-bar div { height: 100%; width: 0; background: #e50914; transition: width 0.4s; }
   #progress-text { color: #eee; font-weight: 600; }
   #visuals-status { margin: 8px 0 12px; color: #ddd; }
+  .rows li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 0; border-top: 1px solid #333; }
+  .rows li > div:first-child { min-width: 0; }
+  .rows .name { font-weight: 600; }
+  .rows .btns { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  .rows .btns button { padding: 8px 10px; font-size: 14px; }
+  .label { display: block; margin: 16px 0 6px; font-size: 14px; font-weight: 600; color: #ddd; }
+  .field.wide { width: 100%; }
+  .check { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0; color: #ddd; font-size: 15px; cursor: pointer; }
+  .check input { margin-top: 4px; }
+  #invite-folders { max-height: 34vh; overflow-y: auto; margin-top: 8px; padding: 4px 12px; border: 1px solid #333; border-radius: 4px; }
+  #invite-folders[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+  #invite-folders .sub { margin-left: 26px; }
+  .two { display: flex; gap: 16px; flex-wrap: wrap; }
+  .two > div { flex: 1; min-width: 180px; }
+  .two select.field { width: 100%; }
+  #invite-error:empty { display: none; }
+  #invite-error { margin: 12px 0 0; }
+  dialog .actions { margin-top: 20px; }
+  .code-big { margin: 8px 0 16px; font: 600 40px/1.2 ui-monospace, Menlo, monospace; letter-spacing: 6px; color: #fff; }
 </style>
 </head>
 <body>
@@ -87,7 +106,7 @@
       <button role="tab" id="tab-library" aria-controls="panel-library" data-tab="library">Bibliothèque<span class="badge" id="badge-library"></span></button>
       <button role="tab" id="tab-visuals" aria-controls="panel-visuals" data-tab="visuals">Visuels<span class="badge" id="badge-visuals"></span></button>
       <button role="tab" id="tab-segments" aria-controls="panel-segments" data-tab="segments">Génériques<span class="badge" id="badge-segments"></span></button>
-      <button role="tab" id="tab-access" aria-controls="panel-access" data-tab="access">Accès extérieur<span class="badge" id="badge-access"></span></button>
+      <button role="tab" id="tab-access" aria-controls="panel-access" data-tab="access">Partage<span class="badge" id="badge-access"></span></button>
     </nav>
   </header>
   <div id="error" role="alert"></div>
@@ -150,23 +169,18 @@
   </section>
 
   <section class="panel" role="tabpanel" id="panel-access" aria-labelledby="tab-access" hidden>
-    <p class="meta">À la maison, rien ne change. Depuis Internet, chaque appareil saisit le code une fois. Sans code, tout accès depuis l'extérieur est refusé. N'ouvre jamais le port 8765 sur la box : seul le port 443 (HTTPS) doit l'être.</p>
+    <p class="meta">Chaque invitation a son code, ses dossiers, sa qualité et sa limite de lectures simultanées. Une personne invitée ne voit que les dossiers qui lui sont ouverts. À la maison, rien ne change : ni code, ni limite.</p>
 
-    <h2>Code d'accès</h2>
-    <p class="meta" id="access-status"></p>
-    <div class="actions">
-      <input id="access-code" class="field" type="password" inputmode="numeric" placeholder="Nouveau code (6 à 12 chiffres)" autocomplete="new-password">
-      <button class="secondary" id="access-save">Enregistrer le code</button>
-    </div>
-    <div class="actions">
-      <button class="secondary" id="access-revoke">Déconnecter tous les appareils</button>
-      <button class="secondary" id="access-disable">Désactiver l'accès extérieur</button>
+    <div id="watching-box" hidden>
+      <h2>En ce moment</h2>
+      <ul id="watching" class="rows"></ul>
     </div>
 
-    <h2>Qualité vidéo à l'extérieur</h2>
+    <h2>Invitations</h2>
+    <p class="meta" id="invites-empty">Aucune invitation : tout accès depuis Internet est refusé.</p>
+    <ul id="invites" class="rows"></ul>
     <div class="actions">
-      <label class="sr-only" for="access-quality">Qualité à l'extérieur</label>
-      <select id="access-quality" class="field"></select>
+      <button id="invite-new">Nouvelle invitation</button>
     </div>
     <p class="meta" id="access-msg" role="status"></p>
 
@@ -178,9 +192,53 @@
     </div>
     <details>
       <summary>Ce qu'il faut pour le HTTPS</summary>
-      <p class="meta">Le serveur lance Caddy, qui obtient et renouvelle seul le certificat. Il faut : un nom DynDNS qui suit l'adresse de la box (onglet DynDNS de la Livebox), le port 443 (TCP) de la box redirigé vers ce Mac, et Caddy installé (« brew install caddy »).</p>
+      <p class="meta">Le serveur lance Caddy, qui obtient et renouvelle seul le certificat. Il faut : un nom DynDNS qui suit l'adresse de la box (onglet DynDNS de la Livebox), le port 443 (TCP) de la box redirigé vers ce Mac, et Caddy installé (« brew install caddy »). N'ouvre jamais le port 8765 sur la box : seul le port 443 doit l'être.</p>
     </details>
   </section>
+
+  <dialog id="invite-dialog" aria-labelledby="invite-title">
+    <form method="dialog" id="invite-form">
+      <h2 id="invite-title">Nouvelle invitation</h2>
+      <label class="label" for="invite-name">Nom</label>
+      <input id="invite-name" class="field wide" type="text" maxlength="40" placeholder="ex. Paul, Maman…" autocomplete="off" required>
+      <span class="label">Dossiers partagés</span>
+      <label class="check"><input type="checkbox" id="invite-all"> Toute la bibliothèque, y compris les dossiers ajoutés plus tard</label>
+      <div id="invite-folders"></div>
+      <div class="two">
+        <div>
+          <label class="label" for="invite-quality">Qualité</label>
+          <select id="invite-quality" class="field"></select>
+        </div>
+        <div>
+          <label class="label" for="invite-streams">Lectures en même temps</label>
+          <select id="invite-streams" class="field">
+            <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option>
+          </select>
+        </div>
+      </div>
+      <p class="meta bad" id="invite-error"></p>
+      <div class="actions">
+        <button id="invite-save" value="save">Créer l'invitation</button>
+        <button class="secondary" id="invite-cancel" value="cancel" formnovalidate>Annuler</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="code-dialog" aria-labelledby="code-title">
+    <h2 id="code-title"></h2>
+    <p class="meta">Ce code n'est affiché qu'une fois : envoie-le maintenant. Tu pourras en créer un nouveau plus tard (les appareils de cette personne devront alors le saisir à nouveau).</p>
+    <div class="code-big" id="code-value"></div>
+    <div id="code-link-box">
+      <span class="label">Lien d'invitation (ouvre l'appli et ajoute le code tout seul)</span>
+      <code id="code-link"></code>
+    </div>
+    <p class="meta" id="code-nolink"></p>
+    <p class="meta" id="code-how"></p>
+    <div class="actions">
+      <button id="code-copy">Copier le message</button>
+      <button class="secondary" id="code-close" autofocus>Fermer</button>
+    </div>
+  </dialog>
 
   <dialog id="clean" aria-labelledby="clean-title">
     <h2 id="clean-title"></h2>
@@ -302,27 +360,169 @@ function renderVisuals(v) {
     v.episodes + ' miniatures d\'épisodes' + (v.tmdb ? ' · clé TMDB active' : '') + ' · dossier : ' + v.dir;
 }
 
+let shareState = null;
+let editing = null; // invitation modifiée (null : nouvelle)
+
+function ago(t) {
+  if (!t) return 'jamais connecté';
+  const min = Math.round((Date.now() - t) / 60000);
+  if (min < 2) return 'vu à l\'instant';
+  if (min < 60) return 'vu il y a ' + min + ' min';
+  const h = Math.round(min / 60);
+  if (h < 24) return 'vu il y a ' + h + ' h';
+  return 'vu le ' + new Date(t).toLocaleDateString('fr-FR');
+}
+
+function folderSummary(inv) {
+  if (!inv.folders) return 'toute la bibliothèque';
+  const names = inv.folders.map(f => f.split('/').pop());
+  return names.length <= 3 ? names.join(', ') : names.slice(0, 3).join(', ') + ' et ' + (names.length - 3) + ' autre' + (names.length > 4 ? 's' : '');
+}
+
 function renderAccess(a) {
-  $('access-status').dataset.enabled = a.enabled ? '1' : '';
-  $('access-status').textContent = a.enabled
-    ? 'Activé · ' + a.devices + ' appareil' + (a.devices > 1 ? 's' : '') + ' connecté' + (a.devices > 1 ? 's' : '') + ' depuis l\'extérieur'
-    : 'Désactivé : aucun code choisi, tout accès depuis Internet est refusé.';
-  const sel = $('access-quality');
-  if (document.activeElement !== sel) {
-    sel.replaceChildren(...a.qualities.map(q => {
-      const o = document.createElement('option');
-      o.value = q.id;
-      o.textContent = q.label;
-      return o;
-    }));
-    sel.value = a.quality;
-  }
-  $('access-revoke').disabled = !a.devices;
-  $('access-disable').disabled = !a.enabled;
+  shareState = a;
+  const quality = id => (a.qualities.find(q => q.id === id) || {}).label || id;
+  $('invites-empty').hidden = a.invites.length > 0;
+  $('invites').replaceChildren(...a.invites.map(inv => {
+    const li = document.createElement('li');
+    const info = document.createElement('div');
+    const n = document.createElement('div');
+    n.className = 'name';
+    n.textContent = inv.name;
+    const m = document.createElement('div');
+    m.className = 'meta';
+    m.textContent = folderSummary(inv) + ' · ' + quality(inv.quality) + ' · ' + inv.maxStreams + ' lecture' + (inv.maxStreams > 1 ? 's' : '') +
+      ' à la fois · ' + inv.devices + ' appareil' + (inv.devices > 1 ? 's' : '') + ' · ' + ago(inv.lastSeen);
+    info.append(n, m);
+    const btns = document.createElement('div');
+    btns.className = 'btns';
+    btns.append(
+      textButton('Modifier', () => openInvite(inv), 'secondary'),
+      textButton('Nouveau code', () => {
+        if (confirm('Créer un nouveau code pour « ' + inv.name + ' » ? Ses appareils devront saisir le nouveau code.')) accessCall({ action: 'reset', id: inv.id }, '');
+      }, 'secondary'),
+      textButton('Supprimer', () => {
+        if (confirm('Supprimer l\'invitation « ' + inv.name + ' » ? Ses appareils n\'auront plus accès.')) accessCall({ action: 'delete', id: inv.id }, 'Invitation « ' + inv.name + ' » supprimée.');
+      }, 'secondary')
+    );
+    li.append(info, btns);
+    return li;
+  }));
+  $('watching-box').hidden = !a.watching.length;
+  $('watching').replaceChildren(...a.watching.map(w => {
+    const li = document.createElement('li');
+    const d = document.createElement('div');
+    d.innerHTML = '<div class="name"></div><div class="meta"></div>';
+    d.firstChild.textContent = w.name;
+    d.lastChild.textContent = w.title + ' · depuis ' + new Date(w.since).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    li.append(d);
+    return li;
+  }));
+}
+
+function openInvite(inv) {
+  editing = inv || null;
+  const a = shareState;
+  $('invite-title').textContent = inv ? 'Modifier « ' + inv.name + ' »' : 'Nouvelle invitation';
+  $('invite-save').textContent = inv ? 'Enregistrer' : 'Créer l\'invitation';
+  $('invite-error').textContent = '';
+  $('invite-name').value = inv ? inv.name : '';
+  $('invite-quality').replaceChildren(...a.qualities.map(q => {
+    const o = document.createElement('option');
+    o.value = q.id;
+    o.textContent = q.label;
+    return o;
+  }));
+  $('invite-quality').value = inv ? inv.quality : 'medium';
+  $('invite-streams').value = String(inv ? inv.maxStreams : 1);
+  const chosen = new Set(inv && inv.folders ? inv.folders : []);
+  $('invite-all').checked = inv ? !inv.folders : false;
+  const box = $('invite-folders');
+  box.replaceChildren();
+  a.folders.forEach(dir => {
+    box.append(folderCheck(dir.path, dir.name + '  (tout le dossier)', chosen.has(dir.path), false));
+    dir.subs.forEach(sub => box.append(folderCheck(sub.path, sub.name, chosen.has(sub.path) || chosen.has(dir.path), true, dir.path)));
+  });
+  syncAll();
+  $('invite-dialog').showModal();
+  $('invite-name').focus();
+}
+
+function folderCheck(value, label, checked, sub, parent) {
+  const l = document.createElement('label');
+  l.className = 'check' + (sub ? ' sub' : '');
+  const c = document.createElement('input');
+  c.type = 'checkbox';
+  c.value = value;
+  c.checked = checked;
+  if (parent) c.dataset.parent = parent;
+  c.onchange = () => {
+    // Cocher un dossier coche tous ses sous-dossiers ; décocher un sous-dossier décoche son dossier.
+    if (!sub) document.querySelectorAll('#invite-folders input[data-parent="' + CSS.escape(value) + '"]').forEach(x => { x.checked = c.checked; });
+    else if (!c.checked) {
+      const top = document.querySelector('#invite-folders input[value="' + CSS.escape(parent) + '"]');
+      if (top) top.checked = false;
+    }
+  };
+  l.append(c, ' ' + label);
+  return l;
+}
+
+function syncAll() {
+  $('invite-folders').setAttribute('aria-disabled', $('invite-all').checked ? 'true' : 'false');
+}
+
+// Dossiers cochés : un dossier entier plutôt que la liste de ses sous-dossiers.
+function chosenFolders() {
+  if ($('invite-all').checked) return null;
+  const tops = Array.from(document.querySelectorAll('#invite-folders input:not([data-parent])')).filter(c => c.checked).map(c => c.value);
+  const subs = Array.from(document.querySelectorAll('#invite-folders input[data-parent]'))
+    .filter(c => c.checked && tops.indexOf(c.dataset.parent) === -1).map(c => c.value);
+  return tops.concat(subs);
+}
+
+async function saveInvite(e) {
+  e.preventDefault();
+  const folders = chosenFolders();
+  if (folders && !folders.length) { $('invite-error').textContent = 'Choisis au moins un dossier, ou « Toute la bibliothèque ».'; return; }
+  const body = { name: $('invite-name').value, folders, quality: $('invite-quality').value, maxStreams: Number($('invite-streams').value) };
+  const data = editing ? await accessCall(Object.assign({ action: 'update', id: editing.id }, body), 'Invitation « ' + body.name.trim() + ' » enregistrée.')
+    : await accessCall(Object.assign({ action: 'create' }, body), '');
+  if (!data) { $('invite-error').textContent = $('error').textContent; return; }
+  $('invite-dialog').close();
+}
+
+function showCode(created, state) {
+  const inv = state.access.invites.find(i => i.id === created.id);
+  const h = state.https;
+  const host = h && h.enabled && h.hostname ? 'https://' + h.hostname : '';
+  const link = host ? host + '/?invitation=' + created.code : '';
+  $('code-title').textContent = 'Code pour « ' + (inv ? inv.name : '') + ' »';
+  $('code-value').textContent = created.code;
+  $('code-link-box').hidden = !link;
+  $('code-link').textContent = link;
+  $('code-nolink').textContent = link ? '' : 'Active le HTTPS (plus bas) pour obtenir un lien d\'invitation.';
+  $('code-how').textContent = host ? 'Sur une TV : dans l\'appli, bouton Serveur, adresse ' + host + ' puis ce code.' : '';
+  $('code-copy').onclick = async () => {
+    const text = 'Voici ton accès à ma VidéoBox' + (link ? ' :\n' + link + '\n\nSur une TV, dans l\'appli VidéoBox : adresse ' + host + ', ' : ' : ') + 'code ' + created.code;
+    try {
+      await navigator.clipboard.writeText(text);
+      $('code-copy').textContent = 'Copié ✓';
+      setTimeout(() => { $('code-copy').textContent = 'Copier le message'; }, 2000);
+    } catch (err) { $('code-copy').textContent = 'Copie impossible'; }
+  };
+  $('code-dialog').showModal();
+}
+
+async function accessCall(body, done) {
+  const data = await call('/api/access', body);
+  $('access-msg').textContent = data ? done : $('error').textContent;
+  if (data && data.created) showCode(data.created, data);
+  return data;
 }
 
 function renderHttps(h) {
-  const active = $('access-status').dataset.enabled === '1';
+  const active = !!(shareState && shareState.invites.length);
   badge('access', h.enabled && h.state === 'running' && active ? 'en ligne' : h.enabled && h.state !== 'running' ? 'à vérifier' : '',
     h.enabled && h.state === 'running' && active ? 'on' : 'busy');
   if (document.activeElement !== $('https-host')) $('https-host').value = h.hostname;
@@ -332,12 +532,6 @@ function renderHttps(h) {
   $('https-status').textContent = !h.enabled ? 'Désactivé.' :
     states[h.state] + (h.message && h.message !== 'En service' ? ' · ' + h.message : '') +
     (h.state === 'running' ? ' · adresse : https://' + h.hostname : '');
-}
-
-async function accessCall(body, done) {
-  const data = await call('/api/access', body);
-  $('access-msg').textContent = data ? done : $('error').textContent;
-  return data;
 }
 
 function renderSegments(s) {
@@ -492,16 +686,11 @@ $('https-toggle').onclick = () => {
   call('/api/https', { hostname: $('https-host').value, enabled });
 };
 $('seg-toggle').onclick = () => call('/api/segments', { paused: !$('seg-toggle').dataset.stopped });
-$('access-save').onclick = async () => {
-  if (await accessCall({ code: $('access-code').value }, 'Code enregistré. Les appareils connectés avant devront saisir le nouveau code.')) $('access-code').value = '';
-};
-$('access-quality').onchange = () => accessCall({ quality: $('access-quality').value }, 'Qualité enregistrée : elle s\'applique à la prochaine vidéo lancée.');
-$('access-revoke').onclick = () => {
-  if (confirm('Déconnecter tous les appareils ? Ils devront saisir le code à nouveau.')) accessCall({ revoke: true }, 'Tous les appareils sont déconnectés.');
-};
-$('access-disable').onclick = () => {
-  if (confirm('Désactiver l\'accès depuis l\'extérieur ? Le code est effacé et les appareils déconnectés.')) accessCall({ disable: true }, 'Accès extérieur désactivé.');
-};
+$('invite-new').onclick = () => openInvite(null);
+$('invite-all').onchange = syncAll;
+$('invite-form').onsubmit = saveInvite;
+$('invite-cancel').onclick = e => { e.preventDefault(); $('invite-dialog').close(); };
+$('code-close').onclick = () => $('code-dialog').close();
 $('tmdb-save').onclick = async () => {
   if (await call('/api/visuals', { tmdbKey: $('tmdb').value })) $('tmdb').value = '';
 };

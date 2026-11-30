@@ -22,16 +22,51 @@ html, body {
 }
 .btn.small { padding: 10px 26px; font-size: 26px; margin-left: 12px; background: rgba(40, 40, 40, 0.8); }
 .btn.focused { background: #fff; color: #141414; }
+/* Boutons du haut : icônes ; leur nom s'affiche dessous quand le bouton a le focus (ou au survol). */
+.btn.icon { position: relative; padding: 12px 16px; line-height: 0; }
+.btn.icon .ico { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
+.btn.icon .ico .fill { fill: currentColor; }
+.btn.icon.named { line-height: 40px; }
+.btn.icon .name { margin-left: 10px; font-size: 26px; vertical-align: middle; }
+.btn.icon .tip {
+  display: none; position: absolute; top: 100%; right: 0; margin-top: 10px; padding: 6px 14px; border-radius: 6px;
+  background: rgba(0, 0, 0, 0.85); color: #fff; font-size: 22px; line-height: 1.3; font-weight: 600; white-space: nowrap;
+}
+.btn.icon.focused .tip, .btn.icon:hover .tip { display: block; }
 
 /* Configuration */
 #setup { padding: 240px 360px; }
 #setup p { font-size: 30px; color: #bbb; margin: 32px 0 20px; }
 #setup .error { color: #ff7a7a; min-height: 40px; }
-#server-input, #code-input {
+#server-input, #name-input, #code-input {
   display: block; width: 100%; padding: 22px; margin-bottom: 28px;
   border: 3px solid #555; border-radius: 6px; background: #222; color: #fff; font: inherit; font-size: 36px;
 }
-#server-input.focused, #code-input.focused { border-color: #fff; }
+#server-input.focused, #name-input.focused, #code-input.focused { border-color: #fff; }
+#setup { padding: 110px 360px; }
+#setup p { margin: 22px 0 14px; }
+#server-input, #name-input, #code-input { margin-bottom: 8px; }
+#server-save { margin-top: 24px; }
+.setup-title { margin: 40px 0 10px; font-size: 44px; font-weight: 700; }
+
+/* Bibliothèques */
+#libs { padding: 110px 360px 0; }
+#libs-window { position: relative; height: 660px; overflow: hidden; margin-top: 30px; }
+#libs-list { position: absolute; left: 0; right: 0; top: 0; }
+.lib-row {
+  display: -webkit-box; display: -webkit-flex; display: flex; -webkit-box-align: center; -webkit-align-items: center; align-items: center;
+  padding: 22px 28px; margin-bottom: 14px; border: 3px solid transparent; border-radius: 8px; background: #1f1f1f;
+}
+.lib-row.focused { border-color: #fff; background: #2a2a2a; }
+.lib-main { -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; min-width: 0; }
+.lib-name { font-size: 34px; font-weight: 700; }
+.lib-meta { margin-top: 4px; font-size: 24px; color: #aaa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-row.lib-mode .lib-name { color: #ffd27a; }
+.lib-row.lib-add .lib-name { color: #e50914; }
+.lib-actions { white-space: nowrap; }
+.lib-action { display: inline-block; margin-left: 12px; padding: 10px 20px; border-radius: 6px; background: #333; font-size: 24px; font-weight: 600; }
+.lib-action.focused { background: #fff; color: #141414; }
+#libs-msg { font-size: 28px; color: #ff7a7a; }
 
 /* Accueil */
 #hero { position: absolute; left: 0; top: 0; width: 1920px; width: var(--w, 1920px); height: 470px; }
@@ -92,6 +127,13 @@ html, body {
 .card-progress { position: absolute; left: 0; bottom: 0; height: 6px; background: #e50914; }
 #empty { position: absolute; left: 80px; right: 80px; top: 540px; margin: 0; font-size: 34px; color: #ccc; }
 
+.card-source {
+  position: absolute; left: 10px; top: 10px; max-width: 85%; padding: 3px 10px; border-radius: 4px;
+  background: rgba(20, 20, 20, 0.85); color: #fff; font-size: 17px; font-weight: 700;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* Sous le badge « SÉRIE » quand il y en a un. */
+.card-badge + .card-source { top: 46px; }
 .card-badge {
   position: absolute; left: 10px; top: 10px; padding: 3px 10px; border-radius: 4px;
   background: rgba(229, 9, 20, 0.92); color: #fff; font-size: 17px; font-weight: 700; letter-spacing: 1px;

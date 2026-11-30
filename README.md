@@ -68,7 +68,7 @@
               │ réseau local  │ Internet (box : port 443 → Mac)
               ▼               ▼
         TV LG webOS     TV, téléphone ou ordinateur ailleurs
-        navigateurs      (code d'accès)
+        navigateurs      (invitation)
 ```
 
 - Le **serveur** tourne sur l'ordinateur qui contient les vidéos. Il ne lit que les dossiers que tu lui as donnés.
@@ -183,8 +183,22 @@ La **Magic Remote** (pointeur) fonctionne aussi : survol et clic sur les cartes,
   npx ares-install --device tv youtube.leanback.v4_0.5.3_all.ipk
   ```
 - **Actualiser** : recharge le catalogue.
-- **Serveur** : change l'adresse du serveur.
+- **Bibliothèques** : la liste des VidéoBox ajoutées sur cet appareil (la tienne, celles des invitations reçues), le choix de l'affichage, l'ajout d'une bibliothèque (adresse et code, ou lien d'invitation collé).
+- **Nom de la bibliothèque ▸** (affichage « une à la fois ») : passe à la bibliothèque suivante.
 - **Sons : oui / non** : active ou coupe les sons de l'interface (mémorisé).
+
+### Plusieurs bibliothèques
+
+L'appli peut afficher plusieurs VidéoBox : la tienne et celles qu'on t'a partagées (chacune avec son code d'invitation). Pas besoin d'avoir soi-même un serveur : l'appli seule suffit pour regarder les bibliothèques des autres.
+
+| Affichage | Effet |
+|---|---|
+| **Tout ensemble** | Un seul accueil : les rangées de même nom sont réunies, « Ajouts récents » mélange les nouveautés de tout le monde. Un même film présent chez plusieurs personnes n'a qu'une carte (celle de la bibliothèque placée le plus haut). Les vidéos des autres portent une étiquette (« Chez Paul »). |
+| **Une à la fois** | L'accueil montre une seule bibliothèque ; le bouton à son nom, en haut, passe à la suivante. |
+
+- Une bibliothèque injoignable, ou dont le code a changé, est signalée en haut de l'accueil sans bloquer les autres ; « Code / adresse » dans l'écran Bibliothèques permet de saisir le nouveau code.
+- La progression de lecture (« Continuer à regarder ») est gardée par bibliothèque.
+- Les bibliothèques sont enregistrées sur chaque appareil (TV, navigateur) : rien n'est envoyé aux serveurs.
 
 ### Dans un navigateur
 
@@ -310,22 +324,39 @@ Pour regarder ta bibliothèque ailleurs qu'à la maison (chez des amis, en vacan
    > Chez No-IP en offre gratuite, le nom doit être confirmé par e-mail tous les 30 jours.
 3. **Une redirection de port** dans la box : **TCP 443 → l'adresse locale du Mac, port 443**. Le port 80 n'est pas nécessaire. Ne redirige **jamais** le port 8765.
 4. **Caddy** installé (`brew install caddy`).
-5. Dans l'administration, onglet **Accès extérieur** :
-   - choisis un **code d'accès** (6 à 12 chiffres) ;
+5. Dans l'administration, onglet **Partage** :
+   - crée une **invitation** par personne (voir ci-dessous) ;
    - saisis le **nom DynDNS** et active le **HTTPS**.
 
 Le serveur lance alors Caddy lui-même, qui obtient et renouvelle seul un certificat [Let's Encrypt](https://letsencrypt.org) et transmet les requêtes au serveur. Caddy s'arrête avec le serveur.
 
-Sur l'appareil distant, ouvre `https://monnom.ddns.net` (navigateur) ou saisis cette adresse dans l'écran **Serveur** de l'appli TV, puis le code d'accès.
+Sur l'appareil distant, ouvre le **lien d'invitation** (`https://monnom.ddns.net/?invitation=…`) dans un navigateur, ou saisis l'adresse `https://monnom.ddns.net` dans l'écran **Serveur** de l'appli TV, puis le code.
+
+### Partage par invitations
+
+Chaque personne à qui tu ouvres ta bibliothèque reçoit sa propre **invitation** :
+
+| Réglage | Effet |
+|---|---|
+| **Nom** | « Paul », « Maman »… affiché dans l'administration |
+| **Dossiers partagés** | Toute la bibliothèque, ou seulement certains dossiers et sous-dossiers. Le reste est invisible : ni titres, ni affiches, ni lecture |
+| **Qualité** | 720p (3 Mb/s), 1080p (6 Mb/s) ou « comme à la maison » |
+| **Lectures en même temps** | 1 à 5 : au-delà, l'appli affiche « Nombre de lectures simultanées atteint » |
+
+- Le **code** (8 chiffres) n'est affiché qu'une fois, à la création, avec le lien d'invitation et un bouton pour copier un message tout prêt.
+- **Nouveau code** : les appareils de cette personne doivent saisir le nouveau code ; les autres invitations ne sont pas touchées.
+- **Supprimer** : la personne n'a plus accès ; son appli affiche « Accès retiré ou code changé ».
+- **En ce moment** : qui regarde quoi depuis l'extérieur.
+- Une ancienne installation avec un code unique est convertie toute seule en invitation « Moi » (toute la bibliothèque) : ses appareils restent connectés.
 
 **Sécurité**
 
-- Toute requête venant d'Internet exige le code. Sans code défini, l'accès extérieur est fermé.
-- Le code n'est jamais stocké en clair (empreinte scrypt salée). Chaque appareil reçoit un jeton, révocable depuis l'administration.
+- Toute requête venant d'Internet exige une invitation. Sans invitation, l'accès extérieur est fermé.
+- Les codes ne sont jamais stockés en clair (empreinte scrypt salée). Chaque appareil reçoit un jeton rattaché à son invitation.
 - Après 5 essais ratés depuis une même adresse en 15 minutes, ou 30 au total en une heure, les tentatives sont refusées.
 - L'administration n'est accessible que depuis le Mac lui-même, jamais depuis l'extérieur.
 
-**Qualité** : hors de la maison, la vidéo est toujours convertie pour tenir dans la connexion. Le choix se fait dans l'administration : 720p (3 Mb/s), 1080p (6 Mb/s, par défaut) ou « comme à la maison ».
+**Qualité** : hors de la maison, la vidéo est convertie pour tenir dans la connexion, selon la qualité de l'invitation.
 
 ---
 
@@ -338,7 +369,7 @@ Sur l'appareil distant, ouvre `https://monnom.ddns.net` (navigateur) ou saisis c
 | **Bibliothèque** | Dossiers ajoutés, nombre de vidéos, disques débranchés ou dossiers illisibles, adresses à saisir sur la TV |
 | **Visuels** | Progression, totaux, clé TMDB |
 | **Génériques** | Progression de l'analyse, bouton **Pause / Reprendre** |
-| **Accès extérieur** | Code d'accès, appareils connectés, qualité, nom DynDNS et état du HTTPS |
+| **Partage** | Invitations (dossiers, qualité, lectures simultanées), lectures en cours, nom DynDNS et état du HTTPS |
 
 Le serveur ne lit que les dossiers ajoutés et leurs sous-dossiers. Le navigateur de dossiers de l'administration affiche seulement les noms des sous-dossiers du dossier ouvert.
 
@@ -350,7 +381,7 @@ Le serveur ne lit que les dossiers ajoutés et leurs sous-dossiers. Le navigateu
 
 | Fichier | Contenu |
 |---|---|
-| `server/config.json` | Dossiers ajoutés, clé TMDB, empreinte du code d'accès et jetons, nom DynDNS |
+| `server/config.json` | Dossiers ajoutés, clé TMDB, empreintes des codes d'invitation et jetons, nom DynDNS |
 | `server/Caddyfile` | Configuration HTTPS générée (contient le nom DynDNS) |
 | `visuels/` | Affiches, images, fiches et analyses des génériques |
 
@@ -370,7 +401,7 @@ server/
   visuals.js           recherche et création des visuels
   segments.js          détection des génériques (file d'attente, priorités, pause)
   segments-worker.js   calcul des empreintes sonores, dans un thread à part
-  access.js            code d'accès, jetons, limites d'essais, qualité à distance
+  access.js            invitations (partage), jetons, limites d'essais, qualité à distance
   https.js             lancement et surveillance de Caddy
   admin.html           page d'administration
 tv-app/

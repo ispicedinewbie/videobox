@@ -11,7 +11,7 @@ const { pipeline } = require('stream');
 const { execFile, spawn } = require('child_process');
 const { createVisuals } = require('./visuals');
 const { createSegments } = require('./segments');
-const { createAccess, isRemote, clientIp } = require('./access');
+const { createAccess, isRemote, clientIp, allowedPath } = require('./access');
 const { createHttps } = require('./https');
 
 const CONFIG_PATH = process.env.VIDEOTHEQUE_CONFIG || path.join(__dirname, 'config.json');
@@ -1176,8 +1176,76 @@ function unpluggedNames() {
 }
 
 function adminState() {
-  return { directories: directoryStatus(), urls: lanUrls(), visuals: visualsState(), access: access.status(), https: https.status() };
+  return { directories: directoryStatus(), urls: lanUrls(), visuals: visualsState(),
+    access: Object.assign(access.status(), { folders: shareFolders(), watching: watchingNow() }), https: https.status() };
 }
+
+/* ---------- Partage (invitations) ---------- */
+
+// Dossiers proposés pour une invitation : les dossiers de la bibliothèque et leurs sous-dossiers directs.
+function shareFolders() {
+  return config.directories.map(dir => {
+    let subs = [];
+    try {
+      subs = fs.readdirSync(dir, { withFileTypes: true })
+        .filter(e => e.isDirectory() && !e.name.startsWith('.'))
+        .map(e => ({ path: path.join(dir, e.name), name: e.name.normalize('NFC') }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true }));
+    } catch (e) { /* disque débranché ou illisible : seulement le dossier lui-même */ }
+    return { path: dir, name: path.basename(dir).normalize('NFC'), subs };
+  });
+}
+
+// Catalogue vu par une invitation : seulement les vidéos de ses dossiers (séries réduites à leurs épisodes ouverts).
+// Gardé en mémoire par invitation jusqu'à la prochaine actualisation de la bibliothèque.
+const guestViews = new Map();
+function guestView(lib, guest) {
+  const key = guest.id + '|' + JSON.stringify(guest.folders);
+  const cached = guestViews.get(key);
+  if (cached && cached.scannedAt === lib.scannedAt) return cached;
+  const ok = id => { const f = lib.files.get(id); return !!f && allowedPath(f.path, guest.folders); };
+  const rows = lib.rows.map(r => Object.assign({}, r, {
+    items: r.items.map(item => {
+      if (item.type !== 'series') return ok(item.id) ? item : null;
+      const seasons = item.seasons.map(se => Object.assign({}, se, { items: se.items.filter(ep => ok(ep.id)) }))
+        .filter(se => se.items.length);
+      if (!seasons.length) return null;
+      return Object.assign({}, item, { seasons, count: seasons.reduce((n, se) => n + se.items.length, 0) });
+    }).filter(Boolean)
+  })).filter(r => r.items.length);
+  const home = homeRows(Object.assign({}, lib, { rows }));
+  const ids = new Set(Object.keys(home.items));
+  Object.keys(home.items).forEach(id => (home.items[id].seasons || []).forEach(se => se.items.forEach(ep => ids.add(ep.id))));
+  const view = { scannedAt: lib.scannedAt, home, ids };
+  guestViews.set(key, view);
+  return view;
+}
+
+// Lectures en cours depuis l'extérieur : appareil (jeton) → { invitation, titre, début, connexions }.
+const guestStreams = new Map();
+function watchingNow() {
+  return Array.from(guestStreams.values()).map(w => ({ name: w.name, title: w.title, since: w.since }));
+}
+
+// Limite de lectures simultanées d'une invitation : un appareil qui regarde déjà garde sa place (avance, recul).
+function streamLimitReached(guest) {
+  const others = Array.from(guestStreams.entries()).filter(e => e[1].invite === guest.id && e[0] !== guest.token);
+  return others.length >= guest.maxStreams;
+}
+
+function trackGuestStream(res, guest, file) {
+  const w = guestStreams.get(guest.token) || { invite: guest.id, name: guest.name, since: Date.now(), conns: 0 };
+  w.title = path.basename(file.path, file.ext).normalize('NFC');
+  w.conns++;
+  guestStreams.set(guest.token, w);
+  res.on('close', () => {
+    w.conns--;
+    // Court délai : une avance rapide relance la lecture sans perdre la place.
+    if (w.conns <= 0) setTimeout(() => { if (w.conns <= 0 && guestStreams.get(guest.token) === w) guestStreams.delete(guest.token); }, 15000);
+  });
+}
+
+const LIMIT_MESSAGE = 'Nombre de lectures simultanées atteint pour ce partage : termine une autre lecture, puis réessaie.';
 
 function visualsState() {
   return Object.assign(visuals.status(), { segments: segments.status() });
@@ -1347,18 +1415,23 @@ async function handleAdmin(req, res, url) {
     }
     return sendJson(res, 200, adminState());
   }
-  // Accès depuis l'extérieur : code, déconnexion des appareils, qualité.
+  // Partage : invitations (création, réglages, nouveau code, déconnexion des appareils, suppression).
+  // Le code d'une invitation n'est renvoyé qu'une fois, à sa création ou quand il est renouvelé.
   if (url.pathname === '/api/access' && req.method === 'POST') {
     const body = await readJsonBody(req);
+    let created = null;
     try {
-      if (body.disable) access.disable();
-      if (body.code) access.setCode(String(body.code).trim());
-      if (body.revoke) access.revokeAll();
-      if (body.quality) access.setQuality(String(body.quality));
+      const opts = { name: body.name, folders: body.folders, quality: body.quality, maxStreams: body.maxStreams };
+      if (body.action === 'create') created = await access.create(opts, config.directories);
+      else if (body.action === 'update') access.update(String(body.id), opts, config.directories);
+      else if (body.action === 'reset') created = await access.resetCode(String(body.id));
+      else if (body.action === 'revoke') access.revokeDevices(String(body.id));
+      else if (body.action === 'delete') access.remove(String(body.id));
+      else throw new Error('Action inconnue');
     } catch (e) {
       return sendJson(res, 400, { error: e.message });
     }
-    return sendJson(res, 200, adminState());
+    return sendJson(res, 200, Object.assign(adminState(), created ? { created } : {}));
   }
   if (url.pathname === '/api/directories/remove' && req.method === 'POST') {
     const body = await readJsonBody(req);
@@ -1387,11 +1460,12 @@ const server = http.createServer(async (req, res) => {
         name || '', req.headers.range ? '[Range ' + req.headers.range + ']' : '');
     }
     // L'adresse seule (« https://monnom.ddns.net ») ouvre l'appli.
+    // Un lien d'invitation (« /?invitation=12345678 ») garde son code jusqu'à l'appli.
     if (url.pathname === '/tv' || url.pathname === '/') {
-      res.writeHead(302, { Location: '/tv/' });
+      res.writeHead(302, { Location: '/tv/' + url.search });
       return res.end();
     }
-    const tvFile = /^\/tv\/([A-Za-z.]*)$/.exec(url.pathname);
+    const tvFile = /^\/tv\/([A-Za-z0-9._-]*)$/.exec(url.pathname);
     if (tvFile && req.method === 'GET') {
       const name = tvFile[1] || 'index.html';
       if (!TV_APP_FILES[name]) return sendJson(res, 404, { error: 'Introuvable' });
@@ -1410,28 +1484,36 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: e.message }, cors);
       }
       if (!remote) return sendJson(res, 200, { token: '' }, cors);
-      const result = access.login(code, clientIp(req));
-      return sendJson(res, result.token ? 200 : result.status, result.token ? { token: result.token } : { error: result.error, auth: true }, cors);
+      const result = await access.login(code, clientIp(req));
+      return sendJson(res, result.token ? 200 : result.status, result.token ? { token: result.token, name: result.name } : { error: result.error, auth: true }, cors);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Méthode non autorisée' });
+    // Invitation de l'appareil (depuis l'extérieur seulement) : dossiers visibles, qualité, lectures simultanées.
+    let guest = null;
     if (remote) {
       const cors = { 'Access-Control-Allow-Origin': '*' };
-      if (!access.enabled()) return sendJson(res, 403, { error: 'Accès depuis l\'extérieur désactivé : choisis un code dans l\'administration' }, cors);
-      if (!access.check(url.searchParams.get('k'))) return sendJson(res, 401, { error: 'Code d\'accès demandé', auth: true }, cors);
+      if (!access.enabled()) return sendJson(res, 403, { error: 'Le partage est désactivé : crée une invitation dans l\'administration' }, cors);
+      guest = access.check(url.searchParams.get('k'));
+      if (!guest) return sendJson(res, 401, { error: 'Code d\'accès demandé', auth: true }, cors);
     }
-    const remoteQuality = remote ? access.quality() : null;
+    const remoteQuality = guest ? guest.quality : null;
+    // Vidéo hors des dossiers de l'invitation : comme si elle n'existait pas.
+    const hidden = file => !!guest && !!file && !allowedPath(file.path, guest.folders);
 
     // L'application TV tourne depuis file:// : elle a besoin de CORS pour lire le catalogue.
     if (url.pathname === '/api/library') {
       const lib = await getLibrary(false);
-      return sendJson(res, 200, Object.assign(homeRows(lib), { scannedAt: lib.scannedAt, unplugged: unpluggedNames() }), { 'Access-Control-Allow-Origin': '*' });
+      const home = guest && guest.folders ? guestView(lib, guest).home : homeRows(lib);
+      // Disques débranchés : seulement à la maison (les noms des disques ne regardent pas les invités).
+      return sendJson(res, 200, Object.assign({}, home, { scannedAt: lib.scannedAt, unplugged: guest ? [] : unpluggedNames(), share: guest ? guest.name : null }),
+        { 'Access-Control-Allow-Origin': '*' });
     }
     // Permet à l'application de distinguer un format illisible d'un fichier inaccessible.
     const check = /^\/api\/check\/([0-9a-f]{16})$/.exec(url.pathname);
     if (check) {
       const cors = { 'Access-Control-Allow-Origin': '*' };
       const file = library.files.get(check[1]) || (await getLibrary(true)).files.get(check[1]);
-      if (!file) return sendJson(res, 200, { readable: false }, cors);
+      if (!file || hidden(file)) return sendJson(res, 200, { readable: false }, cors);
       try {
         const handle = await fsp.open(file.path, 'r');
         await handle.close();
@@ -1446,7 +1528,8 @@ const server = http.createServer(async (req, res) => {
     if (planMatch) {
       const cors = { 'Access-Control-Allow-Origin': '*' };
       const file = library.files.get(planMatch[1]) || (await getLibrary(true)).files.get(planMatch[1]);
-      if (!file) return sendJson(res, 404, { error: 'Vidéo inconnue' }, cors);
+      if (!file || hidden(file)) return sendJson(res, 404, { error: 'Vidéo inconnue' }, cors);
+      if (guest && streamLimitReached(guest)) return sendJson(res, 429, { error: LIMIT_MESSAGE, limit: true }, cors);
       try {
         const info = await probe(file);
         const plan = playPlan(file, info, url.searchParams.get('browser') === '1', remoteQuality);
@@ -1463,7 +1546,7 @@ const server = http.createServer(async (req, res) => {
     const segMatch = /^\/api\/segments\/([0-9a-f]{16})$/.exec(url.pathname);
     if (segMatch) {
       const file = library.files.get(segMatch[1]);
-      if (!file) return sendJson(res, 404, { error: 'Vidéo inconnue' }, { 'Access-Control-Allow-Origin': '*' });
+      if (!file || hidden(file)) return sendJson(res, 404, { error: 'Vidéo inconnue' }, { 'Access-Control-Allow-Origin': '*' });
       return sendJson(res, 200, segmentsFor(segMatch[1], file), { 'Access-Control-Allow-Origin': '*' });
     }
     // La TV signale ici les erreurs de son lecteur, pour les voir dans ce terminal.
@@ -1476,7 +1559,7 @@ const server = http.createServer(async (req, res) => {
     if (subMatch) {
       const cors = { 'Access-Control-Allow-Origin': '*' };
       const file = library.files.get(subMatch[1]);
-      if (!file) return sendJson(res, 404, { error: 'Vidéo inconnue' }, cors);
+      if (!file || hidden(file)) return sendJson(res, 404, { error: 'Vidéo inconnue' }, cors);
       try {
         const cues = await subtitleCues(file, await probe(file), String(url.searchParams.get('s') || ''));
         return sendJson(res, 200, { cues }, cors);
@@ -1490,7 +1573,7 @@ const server = http.createServer(async (req, res) => {
       const cors = { 'Access-Control-Allow-Origin': '*' };
       const file = library.files.get(startMatch[1]);
       const t = Math.max(0, Number(url.searchParams.get('t')) || 0);
-      if (!file) return sendJson(res, 404, { error: 'Vidéo inconnue' }, cors);
+      if (!file || hidden(file)) return sendJson(res, 404, { error: 'Vidéo inconnue' }, cors);
       try {
         const info = await probe(file);
         const began = Date.now();
@@ -1503,10 +1586,18 @@ const server = http.createServer(async (req, res) => {
     }
     const match = /^\/(video|poster|stream)\/([0-9a-f]{16})$/.exec(url.pathname);
     if (match) {
-      if (match[1] === 'poster') return servePoster(req, res, match[2], url.searchParams.get('w') === '1');
+      if (match[1] === 'poster') {
+        // Invité : seulement les visuels de ce qu'il peut voir.
+        if (guest && guest.folders && !guestView(await getLibrary(false), guest).ids.has(match[2])) return sendJson(res, 404, { error: 'Introuvable' });
+        return servePoster(req, res, match[2], url.searchParams.get('w') === '1');
+      }
       let file = library.files.get(match[2]);
       if (!file) file = (await getLibrary(true)).files.get(match[2]);
-      if (!file) return sendJson(res, 404, { error: 'Vidéo inconnue' });
+      if (!file || hidden(file)) return sendJson(res, 404, { error: 'Vidéo inconnue' });
+      if (guest && req.method === 'GET') {
+        if (streamLimitReached(guest)) return sendJson(res, 429, { error: LIMIT_MESSAGE, limit: true });
+        trackGuestStream(res, guest, file);
+      }
       if (match[1] === 'video') return await serveVideo(req, res, file);
       if (match[1] === 'stream') {
         if (req.method === 'HEAD') {
